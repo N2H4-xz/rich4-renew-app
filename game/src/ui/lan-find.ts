@@ -5,7 +5,8 @@
  * crowded out by the dead ones), but by the PC version's main process (lan-relay.cjs findLan) or the app's LanInfo
  * plugin (android LanInfoPlugin.java, ios AppDelegate.swift). Nothing leaves the local network.
  */
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { LanInfo } from './lan-info';
 
 /** A PC hosting on the network: its address (「192.168.1.5:8842」), its name, its rooms' codes. */
 export interface LanServer { addr: string; host: string; rooms: string[] }
@@ -13,8 +14,7 @@ export interface LanServer { addr: string; host: string; rooms: string[] }
 /** (desktop/lan-relay.cjs tries these in turn) */
 const PORTS = [8842, 18842, 28842];
 
-interface LanInfoPlugin { find(o: { ports: number[] }): Promise<{ found: { addr: string; body: string }[] }> }
-const LanInfo = registerPlugin<LanInfoPlugin>('LanInfo');
+
 const desktop = () => (globalThis as { rich4Desktop?: { lan?: { find?(): Promise<LanServer[]> } } }).rich4Desktop?.lan;
 
 /**

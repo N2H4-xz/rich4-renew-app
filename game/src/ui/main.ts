@@ -2,6 +2,7 @@
 import './compat'; // older Android / vendor WebViews (issue #7): first, before anything runs
 import './log-start'; // the error log (log.ts), before the game's own modules
 import '@fontsource/huninn/index.css';
+import { harborTitle } from './coast/title';
 import { applyFont, fontMode, FONTS, setFont } from './fonts';
 import { Capacitor } from '@capacitor/core';
 import { CHARACTERS, playerName } from '../core/characters';
@@ -39,13 +40,15 @@ import { BoardView, SEA_SHIP_BASE, SEA_ROAM_BASE, SEA_ROAM_KINDS } from './board
 import { Hud } from './hud';
 import { StatusStrip } from './status-strip';
 import { GoButton, Toolbar } from './controls';
+import { autoSeat } from './coast/autopilot';
+import { edgeButtons } from './coast/edge-picks';
 import { Calendar, PlayerPanel, PlayerStrip, sideFlag, SideToday } from './side';
 import { Minimap } from './minimap';
 import { seaChart } from './sea-chart';
 import { slotLocal, slotMini } from './screens/casino-square';
 import { casinoLog } from './casino-log';
 import { InfoScreen } from './info';
-import { SeaInfoScreen, seaPanel, SEA_PANEL_BG } from './sea-info';
+import { SeaInfoScreen, seaPanel } from './sea-info';
 import { askKey, askScreens, closeStuckScreens, fxScreens } from './screens/registry';
 import { PartyBar } from './party-chat';
 import { CheerFx, PlayerGifts, SpectatorBar, setWatchFx, WATCH_FX_KEY, WATCH_FX_MODES, watchFxOn } from './spectate';
@@ -143,6 +146,9 @@ import { canUpdate, checkUpdate, confirmStart, offerOnTitle, partyNeedsUpdate, p
 import { sayHello } from './install-stats';
 import { openChangelog } from './changelog';
 import { openBackup } from './save-backup';
+import './coast/title.css';
+import './coast/sheets.css';
+import './coast/hud.css';
 
 const app = document.getElementById('app')!;
 // The orientation chosen in the settings is applied at start, before the title screen is laid out.
@@ -164,7 +170,7 @@ function fitShell(shell: HTMLElement) {
     const portrait = h > w * 1.25;
     shell.classList.toggle('portrait', portrait);
     if (portrait) {
-      shell.style.setProperty('--tu', String(Math.min(1.6, w / 440)));
+      shell.style.setProperty('--tu', String(Math.max(1.1, Math.min(1.7, w / 318))));
       // The panels under the map are 400 × 280 original px, as wide as the screen — but never more than about a third
       // of its height (the user 2026-11-03: on a wide portrait screen, an iPad held upright, they took half and left
       // the map small); there they stay that size, centred (style.css .game.portrait .side).
@@ -176,14 +182,14 @@ function fitShell(shell: HTMLElement) {
       if (gaps && !shell.classList.contains('gaps')) queueMicrotask(() => shell.dispatchEvent(new Event('gaps')));
       shell.classList.toggle('gaps', gaps);
     } else {
-      // The right column takes at most ~36 % of the width (only near-square screens reach that cap).
-      // (at least 0.6: an iPhone SE on its side, 320 px high, needs 0.67 for the panel and the calendar to fit)
-      const u = Math.max(0.6, Math.min(2, h / 480, (w * 0.36) / 200));
-      shell.style.setProperty('--tu', String(u));
+      // The instruments use their original 200 × 480 coordinates. On near-square displays
+      // leave more of the map visible, with room for the small map below the player panel.
+      const u = Math.max(0.6, Math.min(1.58, h / 480, Math.max(144, w * 0.278) / 200));
+      shell.style.setProperty('--tu', String(Math.max(1.08, Math.min(2.15, h / 400, (w - 200 * u) / 356))));
       shell.style.setProperty('--pu', String(u));
       shell.classList.remove('gaps');
       // That cap leaves room under the panel and the calendar (480 original px): the small map goes there (日曆 mode).
-      const spare = h - 480 * u, roomy = u < Math.min(2, h / 480) && spare >= 100 * u;
+      const spare = h - 480 * u, roomy = spare >= 100 * u;
       shell.classList.toggle('roomy', roomy);
       if (roomy) shell.style.setProperty('--ms', String(Math.min(u, spare / 200)));
     }
@@ -244,37 +250,14 @@ function warmThumbs(list: MapInfo[]): Promise<unknown> {
 function title() {
   keepAwake(false);
   keepPlayClock(null);
-  const b = bank!;
-  const bg = b.art('Data', 1, 0);
-  const tall = b.art('Data', 9001); // remake: the title redrawn for portrait screens (style.css .title)
-  // Absolute: a relative url() in a custom property may resolve against style.css (assets/) instead of the page.
-  const abs = (src: string) => new URL(src, document.baseURI).href;
-  // The three redrawn buttons have different canvases and label plates (plate/canvas width 0.87, 0.80, 0.84):
-  // scale each so the gold label plates come out the same width on screen.
-  const PLATE: Record<number, number> = { 1: 374 / 432, 3: 342 / 428, 5: 329 / 392 };
-  const btn = (key: string, normal: number, label: string) => {
-    const n = b.art('Data', 1, normal), h = b.art('Data', 1, normal + 1);
-    const k = n?.hd ? PLATE[1] / PLATE[normal] : 1;
-    return `<button class="title-btn" style="--k:${k.toFixed(3)}" data-act="${key}" aria-label="${label}">${n ? `<img class="n" src="${n.src}" alt="">` : ''}${h ? `<img class="h" src="${h.src}" alt="">` : ''}${n ? '' : `<span>${label}</span>`}</button>`;
-  };
-  // 派對模式 (v0.5.0): its own redrawn button (maps/remake/title/party*.webp, tools/tycoon-art/party_button.py).
-  const party = `<button class="title-btn party" data-act="party" aria-label="派對模式"><span class="party-live" hidden></span><img class="n" src="${ASSETS}/maps/remake/title/party.webp" alt=""><img class="h" src="${ASSETS}/maps/remake/title/party-hover.webp" alt=""></button>`;
-  // 自建地圖 (the user 2026-11-11): the in-game map editor, its button drawn like 派對模式's (tools/tycoon-art/editor_button.py).
-  const maker = `<button class="title-btn maker" data-act="maker" aria-label="自建地圖"><img class="n" src="${ASSETS}/maps/remake/title/maker.webp" alt=""><img class="h" src="${ASSETS}/maps/remake/title/maker-hover.webp" alt=""></button>`;
+  // Menu artwork is bundled independently of the board sprite bank.
   // The title plays MIDI01 (rich4_ui_main.asm:483); buttons have the hover / click sounds.
   audio.setMusicSet(null); // the title and everything outside 激情歲月 play the original's music
   if (audio.music?.kind !== 'theme' || audio.music.index !== Theme.title) audio.theme(Theme.title, true);
   // (updated in the game: the program without the 1.3 installer's two maps — the user 2026-11-25: 「1.3.0 simple版」)
   const edition = Object.keys(FULL_ONLY).some(id => mapLacks(Number(id))) ? ' simple' : '';
-  app.innerHTML = `<div class="title" style="${bg ? `--title-bg:url('${abs(bg.src)}');` : ''}${tall ? `--title-bg-tall:url('${abs(tall.src)}')` : ''}">
-    <button class="title-cards" data-act="cards" aria-label="圖鑑"><img class="tc-icon" src="${ASSETS}/maps/remake/challenge/icon.webp" alt=""><img class="tc-label hant" src="${ASSETS}/maps/remake/challenge/label-hant.webp" alt=""><img class="tc-label hans" src="${ASSETS}/maps/remake/challenge/label-hans.webp" alt=""></button>
-    <button class="title-ranks" data-act="ranks" aria-label="排行榜"><img class="tr-icon" src="${ASSETS}/maps/remake/ranks/icon.webp" alt=""><img class="tr-label" src="${ASSETS}/maps/remake/ranks/label.webp" alt=""></button>
-    <div class="title-buttons">${btn('start', 1, '開始遊戲')}${party}${maker}${btn('load', 3, '讀取進度')}${btn('option', 5, '設定')}</div>
-    <div class="title-note">${phrases('這款遊戲是大家一起完成的，感謝 GitHub 回報問題的朋友和 B 站留言區的每一條意見。')}</div>
-    <button class="title-log" data-act="log">更新日誌</button>
-    ${isDesktop() ? `<button class="title-quit" data-act="quit" aria-label="回到桌面"><img class="tq-icon" src="${ASSETS}/maps/remake/quit/icon.webp" alt=""><img class="tq-label" src="${ASSETS}/maps/remake/quit/label.webp" alt=""></button>` : ''}
-    ${canUpdate() ? `<button class="title-ver" data-act="ver" aria-label="選擇版本">v${__APP_VERSION__}${edition} ▾</button>` : `<div class="title-ver">v${__APP_VERSION__}${edition}</div>`}</div>`;
-  buttonSounds(app.querySelector('.title-buttons')!, '.title-btn');
+  app.innerHTML = harborTitle(isDesktop(), canUpdate(), __APP_VERSION__ + edition);
+  buttonSounds(app.querySelector('.harbor')!, 'button');
   watchParty(app.querySelector<HTMLElement>('.party-live')!);
   app.onclick = async e => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -359,7 +342,7 @@ function watchParty(el: HTMLElement) {
     // and the head count is the 私服's own
     const srv = netConfig.server;
     el.hidden = !(srv || online || stats.privateRooms || stats.waiting);
-    el.innerHTML = `${srv ? `<b class="srv">目前在私服模式：${srv.name.replace(/[&<>"]/g, '')}</b>` : ''}${online ? `<b>${srv ? '私服' : '派對模式'} ${online} 人在線</b>` : ''}${stats.privateRooms ? `<b>私享房間 ${stats.privateRooms}</b>` : ''}${stats.waiting ? `<b>等待夥伴 ${stats.waiting} 人</b>` : ''}`;
+    el.innerHTML = `${srv ? `<b class="srv">目前在私服模式：${srv.name.replace(/[&<>"]/g, '')}</b>` : ''}${online ? `<b>${srv ? '私服' : ''}${online} 人在線</b>` : ''}${stats.privateRooms ? `<b>私享房間 ${stats.privateRooms}</b>` : ''}${stats.waiting ? `<b>等待夥伴 ${stats.waiting} 人</b>` : ''}`;
   };
   lobby.onStats = s => { stats = s; draw(); };
   const count = async () => {
@@ -569,7 +552,7 @@ function newGame(lib?: { m: import('./maker/model').MakerMap; thumb: string }) {
     const natural = portrait ? sheet.offsetHeight || 900 : 540;
     const [dw, dh] = portrait ? [540, Math.min(900, natural)] : [960, 540];
     // room above for the ribbon (it sits half over the top edge)
-    const kw = (w - 12) / dw;
+    const kw = (w - (w >= 760 ? 48 : 16)) / dw;
     let k = Math.min(kw, (h - 12) / (dh + 34));
     if (portrait) {
       k = Math.max(k, Math.min(kw, NG_MIN_SCALE));
@@ -621,11 +604,12 @@ function newGame(lib?: { m: import('./maker/model').MakerMap; thumb: string }) {
         <button data-step="${key}" data-n="${items.length}" data-d="1">›</button></div></div>`;
     };
     const scrolled = app.querySelector<HTMLElement>('.ng-opts')?.scrollTop ?? 0; // (a tap on a lower setting keeps the list where it was)
-    app.querySelector('.ng')?.remove();
+    const previous = app.querySelector('.ng');
+    previous?.remove();
     // 回合制 / 即時制: with the rules (the user 2026-11-13: beside the map tabs it broke their names onto two lines)
     const modeHtml = ty || cm || mine ? '' : `<div class="ng-mode${rtOk(state.mapId) ? '' : ' off'}" title="即時制是測試版"><button class="${state.realtime ? '' : 'on'}" data-opt="realtime" data-v="0">回合制</button><button class="${state.realtime ? 'on' : ''}" data-opt="realtime" data-v="1">即時制</button></div>`;
     const sheet = document.createElement('div');
-    sheet.className = 'ng';
+    sheet.className = previous ? 'ng' : 'ng ng-enter';
     sheet.innerHTML = `<div class="msg sheet ng-sheet"><div class="ribbon">新遊戲</div>
       <section class="ng-maps-sec"><div class="ng-head"><h3>地圖</h3><div class="chips">
           <button class="chip${state.kind === 'orig' ? ' on' : ''}" data-maps="orig">原版地圖</button>
@@ -1006,7 +990,7 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
     }
     [art, bank, firstGround] = await Promise.all([loadMap(artId), bank ?? SpriteBank.create(), groundStylesFor(artId).then(st => {
       groundStyles = st;
-      groundWant = st.includes(groundStyle()) ? groundStyle() : '';
+      groundWant = st.includes(groundStyle(artId)) ? groundStyle(artId) : '';
       return groundWant ? TiledGround.load(artId, groundWant) : null;
     })]);
     boot.progress(0.12, '載入地圖資料…');
@@ -1054,22 +1038,27 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
   // 盛世起航's 南京城 (the city half; the sea has its own screens): the Ming words and the 青花 skin
   else if (mapId === NANJING_MAP && !ty && !voy?.shown) applyCnTheme(shell, 'nanjing'); // 長安's / 清明上河's words and skin: 文, 博戲坊 / 交子務 … (ui/cn-theme.ts)
   shell.classList.toggle('at-sea', !!voy?.shown);   // (盛世起航's sea: its own 遭遇 / 塘報 card, screens/news.css)
-  const toolbar = new Toolbar(bank);
+  const toolbar = new Toolbar();
+  const autoPlayer = () => game.settings.realtime ? game.players[game.current] : autoSeat(game.players, game.current);
+  const syncAuto = () => {
+    if (!room && !game.settings.realtime) toolbar.setAutopilot(!!autoPlayer()?.autopilot);
+  };
+  syncAuto();
   const stage = document.createElement('section');
   stage.className = 'stage';
   const side = document.createElement('aside');
   side.className = 'side';
   sideFlag.of = () => '';
-  const panel = new PlayerPanel(game, bank), calendar = new Calendar(game, bank);
+  const panel = new PlayerPanel(game, bank), calendar = new Calendar(game);
   // 盛世起航 at sea: the panel's tabs are the ship's — 資金 / 船況 / 收穫 / 其他 (ui/sea-info.ts)
-  if (voy?.rules.sea) { const sea = voy.rules.sea; panel.book = p => (voy!.rules.atSea(p) ? seaPanel(sea, game, p) : null); panel.bookBg = SEA_PANEL_BG; }
+  if (voy?.rules.sea) { const sea = voy.rules.sea; panel.book = p => (voy!.rules.atSea(p) ? seaPanel(sea, game, p) : null); }
   /** 盛世起航: the player whose turn it is has sailed — no 股市, no 黑市 out there (core: marketsOff). */
   const seaShut = () => game.rules instanceof ShengshiSeaRules || (game.isPlayerId(game.current) && !!game.rules?.marketsOff?.(game, game.players[game.current]));
   /** 查詢: 盛世起航's sea has its own sheet (the ship, its hold, 發現物, villages), every other map the original's three pages. */
   const infoSheet = (who?: number): { el: HTMLElement; render(): void; cls: string } => {
     const sea = voy?.shown ? voy.rules.sea : undefined;
     if (sea) { const s = new SeaInfoScreen(game, bank!, sea, who); return { el: s.el, render: () => s.render(), cls: 'sea-sheet' }; }
-    const s = new InfoScreen(game, bank!, who); return { el: s.el, render: () => s.render(), cls: '' };
+    const s = new InfoScreen(game, bank!, who, statusStrip); return { el: s.el, render: () => s.render(), cls: '' };
   };
   const panelBox = document.createElement('div'), calBox = document.createElement('div'), mapBox = document.createElement('div');
   panelBox.className = 'pp-box'; calBox.className = 'cal-box'; mapBox.className = 'mm-box';
@@ -1136,6 +1125,7 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
     return (levelGrounds[k] = c);
   };
   const minimap = new Minimap(seen, bank, view, firstGround?.preview ?? flatGround());
+  let expandedMap: Minimap | undefined;
   if (art.plates) minimap.groundFor = levelGround;
   mapBox.append(minimap.el);
   // 盛世起航 (the user 2026-12-06): 城區 / 海上 on the small map bring the other half up to look at — the map and the small
@@ -1163,7 +1153,7 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
   new ResizeObserver(() => { if (mapBox.clientWidth) minimap.update(); }).observe(mapBox);
   // Another style chosen in 系統.
   const applyGround = async () => {
-    const want = groundStyles.includes(groundStyle()) ? groundStyle() : '';
+    const want = groundStyles.includes(groundStyle(artId)) ? groundStyle(artId) : '';
     groundWant = want;
     const g = want ? await TiledGround.load(artId, want) : null;
     if (me !== session || groundWant !== want) { g?.dispose(); return; }
@@ -1196,8 +1186,16 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
   const seaQuests = voy ? new SeaQuests(stage, game, bank, () => voy!.rules.sea ?? undefined, p => voy!.rules.atSea(p), room ? () => [...room.mine][0] ?? -1 : undefined) : null;
   // 牌局記錄 (ui/casino-log.ts): 大富翁城's casino results, under the 狀態條
   if ((game.rules as unknown as { slots?: unknown } | undefined)?.slots) casinoLog.mount(stage, game, bank); else casinoLog.dispose();
+  /** Refresh a sheet opened while another player is playing. */
+  let waitLive = null as (() => void) | null;
   const baseRefresh = hud.refresh.bind(hud);
-  hud.refresh = () => { baseRefresh(); voyPill?.(); today.update(); slotMini.refresh(); statusStrip.update(); seaQuests?.update(); if (shell.classList.contains('gaps')) strip.update(); if (layout !== 0 || shell.classList.contains('portrait') || shell.classList.contains('roomy')) minimap.update(); };
+  hud.refresh = () => {
+    baseRefresh(); voyPill?.(); today.update(); slotMini.refresh(); statusStrip.update(); seaQuests?.update();
+    if (shell.classList.contains('gaps')) strip.update();
+    if (layout !== 0 || shell.classList.contains('portrait') || shell.classList.contains('roomy')) minimap.update();
+    if (expandedMap?.el.isConnected) expandedMap.update();
+    if (!room) waitLive?.();
+  };
   // 視窗組 (RICH4.CFG +5): what the right column shows; kept between games.
   const LAYOUTS = ['日曆', '小地圖', '全部'];
   let layout = 0;
@@ -1209,13 +1207,20 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
     hud.refresh();
   };
   applyLayout();
-  const go = new GoButton(bank, stage);
+  const go = new GoButton(stage);
   // GO rides beside the current player, as in the original (its view is always centred on the player).
   go.anchor = () => {
     const q = view.screenOf(game.current);
     if (!q) return null;
     const c = view.canvas.getBoundingClientRect(), a = stage.getBoundingClientRect();
-    return { x: q.x + c.left - a.left, y: q.y + c.top - a.top, zoom: q.zoom };
+    const dx = c.left - a.left, dy = c.top - a.top;
+    const neighbours = [];
+    for (const p of game.players) {
+      if (p.id === game.current) continue;
+      const other = view.screenOf(p.id);
+      if (other) neighbours.push({ ...other, x: other.x + dx, y: other.y + dy });
+    }
+    return { ...q, x: q.x + dx, y: q.y + dy, neighbours };
   };
   // Keep the actor above an open dialog: put the camera point midway in the visible strip — only when the box would
   // cover it (issue #11: a message at the bottom slid the map up and back for every box), and a box closing with the
@@ -1242,11 +1247,31 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
   hud.scale = scale;
   const rotate = document.createElement('div');
   rotate.className = 'view-tools';
-  rotate.innerHTML = `<button data-v="left" title="地圖向左旋轉 (Q)">${ICON_LEFT}</button><button data-v="right" title="地圖向右旋轉 (E)">${ICON_RIGHT}</button>`;
+  rotate.innerHTML = `<button data-v="left" title="地圖向左旋轉 (Q)">${ICON_LEFT}</button><button data-v="right" title="地圖向右旋轉 (E)">${ICON_RIGHT}</button>
+    <button data-v="out" title="縮小地圖" aria-label="縮小地圖">${svg('M5 12h14')}</button>
+    <button data-v="home" title="回到角色並重設縮放" aria-label="回到角色並重設縮放">${svg('M12 2v4m0 12v4M2 12h4m12 0h4M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 11v2')}<span>100%</span></button>
+    <button data-v="in" title="放大地圖" aria-label="放大地圖">${svg('M5 12h14M12 5v14')}</button>`;
+  const directions = rotate.querySelectorAll<HTMLButtonElement>('button[data-v]');
+  const percent = rotate.querySelector('span')!;
+  view.onZoomChange = z => {
+    percent.textContent = Math.round(z * 100) + '%';
+    rotate.querySelector<HTMLButtonElement>('[data-v="out"]')!.disabled = z <= .5;
+    rotate.querySelector<HTMLButtonElement>('[data-v="in"]')!.disabled = z >= 4;
+  };
+  view.onPanChange = allowed => directions.forEach(b => {
+    if (b.dataset.v === 'left' || b.dataset.v === 'right') b.disabled = !allowed;
+  });
+  view.onPanChange(view.canPan);
   rotate.onclick = e => {
     const v = (e.target as HTMLElement).closest('button')?.dataset.v;
     if (v === 'left') view.rotate(-1);
     if (v === 'right') view.rotate(1);
+    if (v === 'out') view.zoomBy(1 / 1.25);
+    if (v === 'in') view.zoomBy(1.25);
+    if (v === 'home') {
+      const mine = seen.players.filter(p => voyMine(seen, p.id) && !p.bankrupt && p.placed && !seen.offRoad(p));
+      view.home(mine.find(p => p.id === view.current)?.id ?? mine[0]?.id ?? view.current);
+    }
   };
   stage.append(rotate);
   // 試玩: 結束試玩 at any time (back to the map in the editor), and passed once someone goes bankrupt
@@ -1284,15 +1309,13 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
     if (!room || room.watching || room.mine.has(game.current)) return -1;
     return [...room.mine].find(seat => { const q = game.players[seat]; return q && !q.bankrupt; }) ?? -1;
   };
-  /** What a 查詢 or 股市 sheet opened while waiting does as the game goes on. */
-  let waitLive = null as (() => void) | null;
   /** How this phone's last order went (shown on the market screen too). */
   let orderNews = '';
   let orderPop: (text: string) => void = () => {};
   const openWaitInfo = (who?: number) => {
     const info = infoSheet(who);
     hud.waitSheet('查詢', info.el, info.cls, () => { waitLive = null; });
-    waitLive = () => info.render();
+    waitLive = () => { if (info.el.isConnected) info.render(); };
   };
   /** 等待中下單 (stock-screen.ts OrderPad): the market of this game, trades as orders for the end of the turn. */
   const openOrders = () => {
@@ -1333,7 +1356,14 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
   toolbar.onAction = async key => {
     const turn = answerTurn;
     if (rtAct && !turn && (key === 'card' || key === 'tool' || key === 'stock')) { rtAct(key); return; }
-    const needTurn = () => { if (!turn) hud.flash('請在自己的回合使用', 1000); return !!turn; };
+    const needTurn = () => {
+      if (turn) return true;
+      const player = game.players[game.current];
+      const own = player && game.isHuman(player) && (!room || room.mine.has(player.id));
+      const pending = hud.hasQuestion() || stage.classList.contains('picking');
+      toolbar.hint(pending ? '請先完成目前的選擇' : own ? '請在擲骰前使用' : '請在自己的回合使用');
+      return false;
+    };
     // 派對模式, another player's turn (the user 2026-11-07): the player looks around and places share orders meanwhile.
     if (waitSeat() >= 0 && (key === 'info' || key === 'card' || key === 'tool')) { openWaitInfo(key === 'info' ? undefined : waitSeat()); return; }
     if (waitSeat() >= 0 && key === 'stock') { openOrders(); return; }
@@ -1367,11 +1397,21 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
         go.cancel(); turn!({ action: key });
         return;
       case 'autopilot': {
-        const p = game.players[game.current];
-        if (!p || !p.human) return;
-        if (p.autopilot) { p.autopilot = false; rankRecorder(game)?.autoOff(p.id); hud.flash(`${nameOf(p.id)}取消托管\n下回合起自己操作`, 1300); hud.refresh(); return; }
-        if (!needTurn()) return;
-        go.cancel(); turn!({ action: 'autopilot' });
+        const p = autoPlayer();
+        if (p?.human && p.autopilot) {
+          p.autopilot = false;
+          rankRecorder(game)?.autoOff(p.id);
+          syncAuto();
+          toolbar.hint(`${nameOf(p.id)}已取消托管`);
+          hud.refresh();
+          return;
+        }
+        if (!p?.human || !turn || p.id !== game.current) {
+          toolbar.hint('請在自己的回合擲骰前開啟托管');
+          return;
+        }
+        toolbar.hint(`${nameOf(p.id)}已開啟托管`);
+        go.cancel(); turn({ action: 'autopilot' });
         return;
       }
       case 'system': {
@@ -1453,7 +1493,7 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
           const list = GROUND_STYLES.filter(g => !g.id || groundStyles.includes(g.id));
           const short: Record<string, string> = { '': '原版', ghibli: '吉卜力', monopoly: '桌遊', genshin: '原神' };
           rows.push({ label: '地圖', wide: true, opts: list.map(g => short[g.id] ?? g.name),
-            cur: () => Math.max(0, list.findIndex(g => g.id === (groundStyles.includes(groundStyle()) ? groundStyle() : ''))),
+            cur: () => Math.max(0, list.findIndex(g => g.id === (groundStyles.includes(groundStyle(artId)) ? groundStyle(artId) : ''))),
             pick: i => { setGroundStyle(list[i].id); void applyGround(); } });
         }
         for (const [label, key] of [['音樂', 'music'], ['音效', 'sfx'], ['語音', 'voice']] as const) {
@@ -1497,7 +1537,8 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
         return;
       }
       case 'info':
-        { const info = infoSheet(); await hud.sheetNode('查詢', info.el, info.cls); }
+        if (!room && !game.settings.realtime && !turn) openWaitInfo();
+        else { const info = infoSheet(); await hud.sheetNode('查詢', info.el, info.cls); }
         return;
       case 'map': {
         // 大富豪模式 (docs/rules/17 §12): any of the five cities as it is now, at the turn menu (the game waits).
@@ -1518,7 +1559,8 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
           return;
         }
         // The original's full-screen small map (09 §7.9): tap a spot to look there.
-        const big = new Minimap(seen, bank!, view, minimap.ground);
+        const big = expandedMap ??= new Minimap(seen, bank!, view, minimap.ground);
+        big.ground = minimap.ground;
         big.groundFor = minimap.groundFor;
         const size = Math.min(stage.clientWidth - 60, stage.clientHeight - 150, 520);
         const wrap = document.createElement('div');
@@ -1527,13 +1569,21 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
         big.el.style.transform = `scale(${size / 200})`;
         big.res = size / 200;
         wrap.append(big.el);
-        big.update();
-        await hud.sheetNode('地圖', wrap);
+        big.reset();
+        big.onLook = () => {
+          minimap.onLook?.();
+          wrap.closest('.msg')?.querySelector<HTMLElement>('.sheet-close button')?.click();
+        };
+        // Ordinary notices may come and go underneath while the computer
+        // plays. A local question takes precedence over the viewer.
+        if (!room && !game.settings.realtime && !turn) hud.waitSheet('地圖 · 點頭像定位', wrap, 'map-viewer');
+        else await hud.sheetNode('地圖 · 點頭像定位', wrap);
         return;
       }
       case 'help':
         await hud.panelScreen('說明', [
           '輪到你時，按地圖上的 GO 擲骰子出發；\nGO 左邊的小骰子，可以選擇骰子數（騎車、開車時）。',
+          '拖動棋盤查看四周，用滾輪、雙指或左上角的 ＋／－ 縮放。點地圖上的頭像查看位置，點縮放百分比回到角色。',
           '上方工具列：讀檔、存檔、地圖、查詢、道具、卡片、交易、股市，\n用法和原版一樣。',
           '右邊是目前玩家的資料，點右側分頁切換；\n日曆點太陽／月亮，切換日、月檢視。',
         ].map(t => `<p>${phrases(t, h => h.replace(/GO/g, '<b>GO</b>'))}</p>`).join(''));
@@ -1552,7 +1602,7 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
     if (!p) return;
     const ids: number[] = [];
     if (menu !== 'card') {
-      if (p.tools[8] > 0) ids.push(553);      // 機器工人 (Data#553)
+      if (!view.town && p.tools[8] > 0) ids.push(553); // 機器工人 (Data#553)
       if (p.tools[6] > 0) ids.push(528);      // 飛彈
       if (p.tools[12] > 0) ids.push(530);     // 核子飛彈
     }
@@ -1596,7 +1646,7 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
   // Everything the first view shows, loaded and decoded before the loading screen goes (within the device's memory
   // tier, ui/mem-tier.ts); a new game's first landing clip too.
   const lander = game.players[game.current];
-  await preloadBoard(view, { root: shell, alive: () => me === session, clips: lander && !lander.placed ? [559 + lander.character] : [],
+  await preloadBoard(view, { root: shell, alive: () => me === session, clips: !view.usesLandingRig && lander && !lander.placed ? [559 + lander.character] : [],
     onProgress: (f, what) => boot.progress(0.12 + 0.88 * f, what) });
   if (me !== session) return;
   // A new game starts with the first background track (fcn_00415872: fcn_00454d91(1)); a loaded one with the
@@ -2008,18 +2058,27 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
       // Pick on the map itself, as the original does (09 §7.5, 04 §2.4).
       const hint = document.createElement('div');
       hint.className = 'pick-hint';
-      hint.innerHTML = `<span>${s.title}：點選發光的位置</span>${s.cancellable ? '<button class="candy ghost">取消</button>' : ''}`;
+      const title = s.title.trimEnd(), join = /[？?！!。:：]$/.test(title) ? ' ' : '：';
+      const instruction = document.createElement('span');
+      instruction.textContent = `${title}${join}點選發光的位置`;
+      hint.append(instruction);
+      if (s.cancellable) {
+        const cancel = document.createElement('button');
+        cancel.className = 'candy ghost'; cancel.textContent = '取消';
+        hint.append(cancel);
+      }
       // Picking on the map (ui_use_tool.asm:900-935): a valid spot confirms (Effect#2), a wrong one errs (#3),
       // cancelling #4.
       const onMiss = () => {
         audio.ui('error');
         hint.classList.remove('miss'); void hint.offsetWidth; hint.classList.add('miss');
       };
-      if (s.onScreen) view.snapTo(s.p);
+      const edges = s.t === 'pick-map' && s.onScreen && s.spots.some(spot => spot.at === 'actor')
+        ? edgeButtons(stage, s.spots, i => view.padPick(i)) : undefined;
       const pick = s.t === 'pick-node'
         ? view.pickNode(s.nodes, onMiss, !!s.onScreen, !!s.plot, s.p)
         : view.pickSpots(s.spots, {
-          onMiss, onScreen: !!s.onScreen, self: s.p,
+          onMiss, onScreen: !!s.onScreen, self: s.p, show: edges?.show,
           // Several choices under one finger (players on one square …): name them.
           choose: async idx => Number(await hud.ask({ t: 'choose', p: s.p, title: s.title, options: idx.map(i => ({ label: s.spots[i].label, value: i })), cancellable: true })),
         });
@@ -2063,6 +2122,7 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
       stage.classList.remove('picking');
       audio.ui(answer !== none ? 'yes' : 'no');
       levelOff();
+      edges?.remove();
       hint.remove();
       view.followActor(game.current);
       if (perLevel) view.showLevel(view.autoLevel());   // back on the player's own level
@@ -2221,6 +2281,9 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
     let touchedAt = 0, wasAway = false;
     const touched = () => { touchedAt = performance.now(); };
     view.canvas.addEventListener('pointerdown', touched);
+    view.canvas.addEventListener('wheel', touched, { passive: true });
+    rotate.addEventListener('click', touched);
+    minimap.onLook = touched;
     minimap.el.addEventListener('pointerdown', touched);
     // 圍觀 (the user 2026-11-14, 「像 CS 一個人死了之後視角就在另外一個人身上」): a spectator follows one player, picked with
     // ◀ ▶ on its bar; when that one goes bankrupt the camera moves on to the next still playing.
@@ -2371,7 +2434,10 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
           const mineWas = d.ownerA === me + 1 ? d.a : d.ownerB === me + 1 ? d.b : undefined;
           if (mineWas === undefined) return;
           const other = mineWas === d.a ? d.b : d.a;
-          alert.push(s.kind === 'swap-land' ? `${who}用換地卡把你的${refName(mineWas)}換成了${refName(other)}` : `${who}用換屋卡換了你${refName(mineWas)}的房子`, 'bad');
+          const from = refName(mineWas), to = refName(other);
+          alert.push(s.kind === 'swap-land'
+            ? from === to ? `${who}用換地卡把你的${from}土地換成了同地區的另一塊地` : `${who}用換地卡把你的${from}換成了${to}`
+            : `${who}用換屋卡換了你${from}的房子`, 'bad');
           return;
         }
         case 'card-result':
@@ -2677,6 +2743,9 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
       director.quick = false;
       hud.say = hudSay;
       view.canvas.removeEventListener('pointerdown', touched);
+      view.canvas.removeEventListener('wheel', touched);
+      rotate.removeEventListener('click', touched);
+      minimap.onLook = undefined;
       minimap.el.removeEventListener('pointerdown', touched);
     }
     return end;
@@ -2759,6 +2828,13 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
     pending = undefined;
     if (!pend) rec?.step(answer);
     const r = pend ? ({ done: false, value: pend } as IteratorYieldResult<Step>) : flow.next(answer);
+    const bombChanged = statusStrip.syncBombSteps();
+    syncAuto();
+    if (answer && typeof answer === 'object' && 'action' in answer && answer.action === 'autopilot') panel.update();
+    if (!room && (waitLive || expandedMap?.el.isConnected)) {
+      if (r.done || 'ask' in r.value || r.value.t === 'gameover') hud.closeWait();
+      else if (bombChanged || r.value.t === 'turn' || r.value.t === 'day') waitLive?.();
+    }
     answer = undefined;
     if (actsDue) {
       const d = actsDue, after = heldOf(game, d.p);
@@ -2980,15 +3056,21 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
         view.place(s.p, s.node);
         await pause(200);
         break;
-      case 'teleport':
+      case 'teleport': {
         view.place(s.p, s.node);
         view.syncAll(); // the facing on arrival (the exit closest to the old one) shows at once
-        // The camera goes along to where they land (docs/rules/11 §7.1), then back to the one whose turn it is.
-        await shown('teleported', () => director.teleported(s.p, s.node), undefined);
-        await pause(300);
-        view.unmark();
-        view.refollow();
+        const present = director.admission(s.p);
+        try {
+          // The camera goes along to where they land (docs/rules/11 §7.1), then back to the one whose turn it is.
+          await shown('teleported', () => director.teleported(s.p, s.node), undefined);
+          await pause(300);
+        } finally {
+          present?.finish();
+          view.unmark();
+          view.refollow();
+        }
         break;
+      }
       case 'dice':
         lastDice[s.p] = s.values; // for an achievement's proof (ui/collection.ts)
         view.followActor(s.p);
@@ -3009,7 +3091,10 @@ async function begin(mapId: number, make: (board: import('../core/board').Board)
         hud.note(`${nameOf(s.p)}在${thing}蓋到 ${s.level} 級（${s.cost.toLocaleString()} 元）`, colorOf(s.p));
         audio.sfx(Sfx.build);
         hud.refresh();
-        await pause(500);
+        // The next turn otherwise moves the camera while the roof is in
+        // mid-air. Only local turn-based presentation waits for that finish.
+        const hold = !room && !game.rt && !game.settings.trial ? view.constructionHold : 0;
+        await new Promise(resolve => setTimeout(resolve, Math.max(500 * scale(), hold)));
         await shown('build', () => director.build(s), undefined);
         break;
       }

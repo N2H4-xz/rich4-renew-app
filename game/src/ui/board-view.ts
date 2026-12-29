@@ -5,6 +5,8 @@
  */
 import { CHARACTERS } from '../core/characters';
 import { REVIVE, Game } from '../core/game';
+import { GODS } from '../core/modules/objects';
+import { attachmentOffset, godScale } from './coast/god-layout';
 import { shortMoney } from './rt-rank';
 import { nodeById, worldSize } from '../core/board';
 import { SeaFog } from './sea-fog';
@@ -12,6 +14,17 @@ import { month } from '../core/date';
 import type { PickSpot, Player } from '../core/types';
 import { ASSETS, type MapArt } from './assets';
 import type { Archive, Frame, SpriteBank } from './sprites';
+import { paintDice, paintGrip, StepCounter } from './coast/dice';
+import { flight } from './coast/flight';
+import { drawMarker, markerFor, prepareMarker } from './coast/markers';
+import { BUILD_MS, Construction } from './coast/construction';
+import { paintScenery } from './coast/scenery';
+import { Pawns } from './coast/pawns';
+import { countdownSize, type RollPawn } from './coast/roll-placement';
+import { eventPose } from './coast/motion';
+import { stayScale } from './coast/stay-camera';
+import { Places, facilityKey, paintPlace } from './coast/places';
+import { estateSprite, paintEstate, type EstateSpec } from './coast/estate';
 import { audio, Sfx } from './audio';
 import { Effects, TOP, type FxHost } from './effects';
 import { describe, InfoBubble } from './map-info';
@@ -28,13 +41,14 @@ import { jqBadges, jqFacSprite, jqHouseSprite, jqPadSprite, jqRules } from './ji
 import { JqStreet } from './jq-street';
 import { MkStreet } from './mk-street';
 import { cqCompanySprite, cqFacSprite, cqHouseSprite, LEVEL_NAMES, nodeLevel } from './chongqing'; // 重慶's stacked levels (docs/rules/33)
-import type { BoardNode } from '../core/board';
+import type { BoardNode, Facility } from '../core/board';
 import { timeout, watch } from './watchdog';
 
 /** A map made in the editor (a player's, ids 5000.., or an official one such as 長安): its bank and store companies have no plot. */
 import { EDITOR_MADE_MAPS } from '../core/modules/stocks';
 const plotless = (mapId: number) => mapId >= 5000 || EDITOR_MADE_MAPS.has(mapId);
 import { pickAt, visible as shapeVisible, type Piece, type Shape } from './pick-hit';
+import type { ShowTargets } from './coast/edge-picks';
 import { SMALL_PAD_GROW, SMALL_PAD_W } from './maker/model';
 
 const S = 1.2175, K = Math.SQRT1_2;
@@ -62,13 +76,8 @@ export const SEA_ROAM_KINDS = ['zhenghe', 'trader', 'supply', 'tribute', 'pilot'
 interface RoamShown { key: number; look: string; node: number; last: number; with?: number }
 /** Where a roaming ship is drawn: gliding along `path` (world points) since `t0`, `ms` a leg. */
 interface RoamDrawn { node: number; x: number; y: number; dir: number; path: { x: number; y: number }[]; t0: number; ms: number }
-/** Attached god / carried bomb offsets in screen pixels by the player's screen direction (08 §3.5). */
-const ATTACH = [[-10, -22], [-22, -10], [-22, 10], [-10, 22], [10, 22], [22, 10], [22, -10], [10, -22]];
-const ATTACH_FAR = [[-18, -44], [-44, -18], [-44, 18], [-18, 44], [18, 44], [44, 18], [44, -18], [18, -44]];
-/** Dice tumble offset by screen direction (08 §2.4, 0x475224). */
-const DICE_T = [[4, 12], [12, 12], [8, 6], [-4, -6], [-12, -12], [-24, -12], [-20, -6], [-12, 6]];
-/** Size of the dice animation relative to the board. */
-const DICE_SCALE = 0.6;
+/** All three original rolls (one, two, or three dice in the car) run 36 frames. */
+const ROLL_FRAMES = 36;
 const Layer = { building: 0, npc: 8, player: 0xc, current: 0xd, zzz: 0xe } as const;
 
 /** Large plots (facility ids) whose square the redrawn grounds do not show, by map (issue #73). */
@@ -105,8 +114,8 @@ interface Item { key: number; draw: () => void }
 /**
  * Who may move the map (09 §1.4: the original's main screen ignores the mouse unless a human decides, `0x46cafd`;
  * 09 §7.5: the target selector scrolls only with flag 0x80, the missiles):
- *  - `locked`: a computer acts, someone walks, an effect or a message plays. No dragging, turning or info taps;
- *    the camera follows the actor. A tap only skips what is playing (a cloud, a caption).
+ *  - `locked`: the camera follows the actor. Looking around is local, with no rotation or info taps.
+ *    A tap only skips what is playing (a cloud, a caption).
  *  - `free`: a human's turn before throwing (the GO button is up): drag, turn, tap for the info box.
  *  - `pick`: a card or tool picks on the player's screen: taps pick, the map stays still.
  *  - `pick-scroll`: a missile picks anywhere: taps pick, dragging and turning look around.
@@ -148,6 +157,24 @@ export class BoardView {
   /** 清明上河's 梁山旗 (MapRules.lotFlag), loaded the first time a lot carries one. */
   private flagImg: HTMLImageElement | null = null;
   private actors = new Map<number, Actor>();
+  private readonly pawns: Pawns;
+  private windup: { id: number; start: number; ms: number; values: number[] } | null = null;
+  private release: { id: number; start: number; ms: number } | null = null;
+  private throwIndex = 0;
+
+  /** Keep each character's animation clock, even when using the new rig. */
+  private miniatureFrames(id: number, res: number) {
+    const p = id < this.game.npcBase && this.game.players[id];
+    return p && this.vehicle(p.character, res) !== null ? this.bank.frameCount('Data', res) : 0;
+  }
+
+  private vehicle(character: number, res: number) {
+    const slot = res - CHAR_BASE - CHAR_STRIDE * character;
+    if (!this.art.sea && slot >= 9 && slot <= 12) return 4;
+    if (!this.art.sea && slot >= 13 && slot <= 15) return 3;
+    if (!this.art.sea && (slot === 16 || slot === 17 || eventPose(slot))) return 0;
+    return slot >= 0 && slot < 9 && !this.art.sea ? (Math.floor(slot / 3) as 0 | 1 | 2) : null;
+  }
   /** 盛世起航 · 航海圖: the clouds over the unexplored sea (ui/sea-fog.ts). */
   private fog: SeaFog | null = null;
   /** The clouds, for the small map (null on other maps). */
@@ -166,10 +193,12 @@ export class BoardView {
   private cam = { x: 1152, y: 1152 };
   rot = 0;
   private zoom = 1;
+  private baseZoom = 1;
+  private stayFactor = 1;
   private userZoom = 1;
   private follow: number | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
-  private drag: { x: number; y: number; cx: number; cy: number; dist: number; zoom: number } | null = null;
+  private drag: { x: number; y: number; left: number; top: number; anchor: { x: number; y: number }; dist: number; zoom: number } | null = null;
   private dpr = 1;
   private W = 1;
   private H = 1;
@@ -181,6 +210,7 @@ export class BoardView {
   overWorld: ((ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number, zoom: number) => void) | null = null;
   /** Steps left shown under the view while someone walks (08 §2.4 item 4). */
   stepsLeft: number | null = null;
+  private readonly stepCounter = new StepCounter();
   highlight: number | null = null;
   /**
    * What an effect is about, ringed on the map while it shows (camera rules, docs/rules/11 §7.1): lots and
@@ -215,6 +245,7 @@ export class BoardView {
   private readonly street: KbStreet | JqStreet | MkStreet | null;
 
   constructor(parent: HTMLElement, readonly game: Game, readonly art: MapArt, readonly bank: SpriteBank) {
+    this.pawns = new Pawns(game.players.length, !art.sea && game.board.nodes.some(n => n.noDrop));
     if (import.meta.env.DEV) (window as unknown as { __board?: BoardView }).__board = this;   // (dev only: tests drive the view)
     if (art.reveal) this.revealMode = (() => { try { const v = localStorage.getItem('rich4.reveal'); return v === 'fade' || v === 'off' ? v : 'cutout'; } catch { return 'cutout'; } })();
     this.canvas = document.createElement('canvas');
@@ -236,6 +267,8 @@ export class BoardView {
       get rot() { return view.rot; },
       project: (x, y) => this.project(x, y),
       actorPos: id => this.actors.get(id),
+      godFrame: (type, dir, attached) => GODS.has(type) ? this.charm(type, dir, attached, true) : undefined,
+      people: () => this.game.players.map(p => this.screenOf(p.id)).filter(p => p !== null),
     };
     this.fx = new Effects(host);
     this.fx.onTap = fn => this.tapListeners.push(fn);
@@ -286,9 +319,7 @@ export class BoardView {
     const pw = Math.round(this.W * this.dpr), ph = Math.round(this.H * this.dpr);
     const changed = this.canvas.width !== pw || this.canvas.height !== ph;
     if (changed) { this.canvas.width = pw; this.canvas.height = ph; }
-    this.zoom = Math.max(0.6, Math.min(this.W, this.H) / VIEW) * this.userZoom;
-    // Sprites for the board are kept at the density it draws at (a phone: half the redrawn pixels each way).
-    this.bank.setBoardDensity(this.zoom * this.dpr);
+    this.updateScale();
     // Setting a canvas's size clears it, and the frame loop draws only on the next frame: dragging a window's edge
     // flashed black every step (the user, the Windows build). Drawn again at once instead (the observer runs before
     // the browser paints).
@@ -318,8 +349,8 @@ export class BoardView {
     return Math.abs(r.width - w) > 1 || Math.abs(r.height - h) > 1 ? { width: w, height: h } : r;
   }
 
-  private basis() {
-    const th = (-22.5 + 45 * this.rot) * Math.PI / 180, z = this.zoom;
+  private basis(z = this.zoom) {
+    const th = (-22.5 + 45 * this.rot) * Math.PI / 180;
     const cos = Math.cos(th), sin = Math.sin(th);
     return { a: z * S * cos, b: z * K * S * sin, c: -z * S * sin, d: z * K * S * cos };
   }
@@ -339,9 +370,65 @@ export class BoardView {
 
   // ---------- input ----------
 
+  private get normalScale() { return Math.max(.6, Math.min(this.W, this.H) / VIEW); }
+
+  private updateScale() {
+    this.baseZoom = this.normalScale * (this.picking?.onScreen ? 1 : this.userZoom);
+    this.zoom = this.baseZoom * this.stayFactor;
+    this.bank.setBoardDensity(this.zoom * this.dpr);
+    this.shapes.frame = -1;
+    this.onZoomChange?.(this.baseZoom / this.normalScale);
+  }
+
+  onZoomChange?: (scale: number) => void;
+
+  /** Passive viewing also works between turns. Never interrupt a scripted pan or a fixed-range pick. */
+  get canInspect() {
+    return !this.picking?.onScreen && !this.glide?.done && this.stayFactor === 1 &&
+      (this.canPan || (this.mode === 'locked' && this.current >= 0));
+  }
+
+  private anchorAt(anchor: { x: number; y: number }, x: number, y: number) {
+    this.follow = null;
+    this.endGlide();
+    const point = this.unproject(x, y);
+    this.cam.x += anchor.x - point.x;
+    this.cam.y += anchor.y - point.y;
+    this.keepOnBoard();
+    this.shapes.frame = -1;
+  }
+
+  zoomBy(factor: number, cursor?: { x: number; y: number }) {
+    if (!this.canInspect || !Number.isFinite(factor) || factor <= 0) return;
+    const next = this.clampZoom(this.userZoom * factor);
+    if (next === this.userZoom) return;
+    const anchor = cursor && this.unproject(cursor.x, cursor.y);
+    this.info.hide();
+    this.userZoom = next;
+    this.updateScale();
+    if (anchor && cursor) this.anchorAt(anchor, cursor.x, cursor.y);
+    else this.keepOnBoard();
+    if (this.pointers.size) this.startDrag();
+  }
+
+  /** Viewing another seat never changes the acting player, the turn marker or a network answer. */
+  home(id = this.current) {
+    if (!this.canInspect) return;
+    this.info.hide();
+    this.userZoom = 1;
+    this.updateScale();
+    const actor = this.actors.get(id);
+    if (id !== this.current && actor?.visible) {
+      const w = this.at(actor);
+      this.lookAt(w.x, w.y);
+    } else if (this.current >= 0) this.snapTo(this.current);
+    else this.keepOnBoard();
+  }
+
   private inputMode: InputMode = 'locked';
   /** The input state (see `InputMode`). */
   get mode(): InputMode { return this.inputMode; }
+  onPanChange?: (allowed: boolean) => void;
   /** Dragging and turning the map are allowed. */
   get canPan(): boolean { return this.inputMode === 'free' || this.inputMode === 'pick-scroll'; }
   /** Kept for callers of the old flag: true while the map may not be moved. */
@@ -354,6 +441,12 @@ export class BoardView {
   setMode(m: InputMode) {
     if (m === this.inputMode) return;
     this.inputMode = m;
+    // Restore exact picking coordinates even if a notice was dismissed early.
+    if (m !== 'locked' && this.stayFactor === 1 && this.zoom !== this.baseZoom) {
+      this.zoom = this.baseZoom;
+      this.keepOnBoard();
+    }
+    this.onPanChange?.(this.canPan);
     if (!this.canPan) {
       this.drag = null;
       if (this.tap) this.tap.moved = true;
@@ -378,13 +471,15 @@ export class BoardView {
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const [p, q] = [...this.pointers.values()];
       const mid = q ? { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } : p;
-      const { a, b, c: cc, d } = this.basis(), det = a * d - b * cc;
-      const u = mid.x - this.drag.x, v = mid.y - this.drag.y;
-      // Only a human deciding (or a missile looking for its target) moves the map (09 §1.4, 05 §2.6).
-      if (!this.canPan) { if (Math.abs(u) + Math.abs(v) > 12 && this.tap) this.tap.moved = true; return; }
-      if (Math.abs(u) + Math.abs(v) > 4) { this.follow = null; this.endGlide(); if (this.tap) this.tap.moved = true; }
-      this.cam.x = this.drag.cx - (d * u - cc * v) / det;
-      this.cam.y = this.drag.cy - (-b * u + a * v) / det;
+      const drag = this.drag;
+      if (!q && !this.tap?.moved && Math.hypot(mid.x - drag.x, mid.y - drag.y) <= 4) return;
+      if (this.tap) this.tap.moved = true;
+      if (!this.canInspect) return;
+      if (q && drag.dist > 0) {
+        const next = this.clampZoom(drag.zoom * Math.hypot(p.x - q.x, p.y - q.y) / drag.dist);
+        if (next !== this.userZoom) { this.userZoom = next; this.updateScale(); }
+      }
+      this.anchorAt(drag.anchor, mid.x - drag.left, mid.y - drag.top);
     });
     const up = (e: PointerEvent) => {
       this.pointers.delete(e.pointerId); this.drag = null;
@@ -399,8 +494,14 @@ export class BoardView {
     const lifted = (e: TouchEvent) => { if (!e.touches.length) { this.pointers.clear(); this.drag = null; } };
     c.addEventListener('touchend', lifted);
     c.addEventListener('touchcancel', lifted);
-    // The map scale is fixed, as in the original (the view only pans); the wheel does nothing.
-    c.addEventListener('wheel', e => e.preventDefault(), { passive: false });
+    c.addEventListener('wheel', e => {
+      e.preventDefault();
+      if (!this.canInspect || !e.deltaY) return;
+      const r = c.getBoundingClientRect();
+      const px = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.H : 1);
+      const step = Math.max(-.35, Math.min(.35, -px * (e.ctrlKey ? .01 : .002)));
+      this.zoomBy(Math.exp(step), { x: e.clientX - r.left, y: e.clientY - r.top });
+    }, { passive: false });
     window.addEventListener('keydown', this.onKey);
   }
 
@@ -408,7 +509,10 @@ export class BoardView {
     if (!this.pointers.size) { this.drag = null; return; }
     const [p, q] = [...this.pointers.values()];
     const mid = q ? { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } : p;
-    this.drag = { x: mid.x, y: mid.y, cx: this.cam.x, cy: this.cam.y, dist: q ? Math.hypot(p.x - q.x, p.y - q.y) : 0, zoom: this.userZoom };
+    if (q && this.tap) this.tap.moved = true;
+    const { left, top } = this.canvas.getBoundingClientRect();
+    this.drag = { ...mid, left, top, anchor: this.unproject(mid.x - left, mid.y - top),
+      dist: q ? Math.hypot(p.x - q.x, p.y - q.y) : 0, zoom: this.userZoom };
   }
 
   private alive = true;
@@ -425,6 +529,8 @@ export class BoardView {
   destroy() {
     this.alive = false;
     liveViews.delete(this);
+    this.pawns.destroy();
+    this.places.destroy();
     this.unstick();
     this.street?.destroy();
     this.ground.dispose();
@@ -476,8 +582,8 @@ export class BoardView {
   /**
    * The sprites the board draws for the map as it is now (archive, resource, scale as `bank.board` takes them):
    * event pads, lots' buildings and flags, facilities, companies, landscapes, decorations, objects and gods, the
-   * players' still / walking / throwing figures and the NPCs, the dice. `d`: how far (CSS px) the nearest use is
-   * outside the area the board draws for the view now (0 inside; the figures and the dice 0).
+   * players' still / walking / throwing figures and the NPCs. `d`: how far (CSS px) the nearest use is
+   * outside the area the board draws for the view now (0 inside; the figures 0).
    */
   boardSprites(): { a: Archive; res: number; mul: number; d: number }[] {
     const g = this.game, b = g.board, out = new Map<string, { a: Archive; res: number; mul: number; d: number }>();
@@ -503,24 +609,24 @@ export class BoardView {
     for (const o of kbFigures(g)) { const n = nodeById(b, o.node); if (near(n.x, n.y)) add('map', o.res); }
     for (const l of b.lands) {
       if (!near(l.x, l.y)) continue;
-      const sp = this.landSprite(l);
+      const sp = this.estate(l) ? null : this.landSprite(l);
       if (sp) add('map', sp.res);
       if (l.tmpState) add('map', 26);
     }
     for (const f of b.facilities) {
       if (!near(f.x, f.y, 260)) continue;
-      const sp = this.facilitySprite(f);
+      const sp = this.town ? null : this.facilitySprite(f);
       if (sp) add('map', sp.res);
       if (f.tmpState) add('map', 26);
     }
-    for (const [ci, co] of b.companies.entries()) if (co.resource && near(co.x, co.y, 260)) add('map', this.art.levels ? cqCompanySprite(this.art.levels, ci, co.resource + 38) : co.resource + 38);
-    for (const ls of b.landscapes) if (ls.resource && near(ls.x, ls.y, 300)) add('map', ls.resource + 38);
+    if (!this.town) for (const [ci, co] of b.companies.entries()) if (co.resource && near(co.x, co.y, 260)) add('map', this.art.levels ? cqCompanySprite(this.art.levels, ci, co.resource + 38) : co.resource + 38);
+    if (!this.town) for (const ls of b.landscapes) if (ls.resource && near(ls.x, ls.y, 300)) add('map', ls.resource + 38);
     const towers = ah11Placements(g, this.art.decor);
     for (const t of towers) if (near(t.x, t.y, 300)) add('map', t.res);
     for (const d of this.art.decor ?? []) if (!ah11Hides(towers, d) && near(d.x, d.y, 90)) add('map', d.res);
     at = 0;
     for (const res of this.street?.walkerSprites() ?? []) add('map', res);
-    for (const o of this.objectSlots()) if (o.type) add('Data', 395 + o.type);
+    if (!this.town) for (const o of this.objectSlots()) if (o.type) add('Data', 395 + o.type);
     for (const [id, a] of this.actors) {
       if (id >= g.npcBase) {
         if (a.visible) { const r = this.spriteOf(id); if (r) add('Data', r.res); }
@@ -529,7 +635,11 @@ export class BoardView {
       const p = g.players[id];
       if (!p || (g.world && !p.placed)) continue;
       const phase = a.phase;
-      for (const ph of [0, 1, 2]) { a.phase = ph; const r = this.spriteOf(id); if (r) add('Data', r.res); }
+      for (const ph of [0, 1, 2]) {
+        a.phase = ph;
+        const r = this.spriteOf(id);
+        if (r && !this.miniatureFrames(id, r.res)) add('Data', r.res);
+      }
       a.phase = phase;
       if (p.sleepwalk) add('Data', 414);
     }
@@ -543,7 +653,7 @@ export class BoardView {
       }
       at = 0;
     }
-    for (const id of [3, 4, 5, 6]) add('Panel', id, DICE_SCALE);
+
     for (const res of [521, 522, 517]) add('Data', res);
     return [...out.values()];
   }
@@ -596,7 +706,7 @@ export class BoardView {
    */
   private picking: {
     spots: PickSpot[]; all: Set<number>; onScreen: boolean; resolve: (i: number) => void; onMiss: () => void;
-    choose?: (indices: number[]) => Promise<number>; busy?: boolean;
+    choose?: (indices: number[]) => Promise<number>; busy?: boolean; show?: ShowTargets;
   } | null = null;
 
   /** World point of a spot: the node, the lot / facility's centre, or where the actor stands; null when not drawn. */
@@ -654,6 +764,83 @@ export class BoardView {
       const inside = tx >= x && tx <= x + w && ty >= y && ty <= y + h;
       return { hit: inside, near: inside, d: inside ? 0 : Infinity };
     }
+  }
+
+  private readonly construction = new Construction();
+  private readonly places = new Places();
+
+  /** Finish the roof before moving the camera to the next local player. */
+  get constructionHold() {
+    return this.town && !this.motionPreference?.matches ? (BUILD_MS + 105) * this.pace : 0;
+  }
+
+  get town() {
+    const id = this.game.board.mapId;
+    return id >= 0 && id <= 3 && !this.art.levels && !this.art.builds;
+  }
+
+  async miniaturesReady() {
+    const work: (Promise<unknown> | undefined)[] = [this.pawns.ready()];
+    if (this.town) {
+      const b = this.game.board;
+      for (const item of b.landscapes) if (item.resource) work.push(this.places.preload('view', item.resource));
+      for (const item of b.companies) if (item.resource) work.push(this.places.preload('firm', item.resource));
+      for (const f of b.facilities) if (f.level) work.push(this.places.preload('facility', facilityKey(f.type, f.level)));
+      for (const o of this.objectSlots()) if (o.node || o.owner) work.push(this.places.preload('charm', o.type));
+    }
+    await Promise.all(work);
+  }
+
+  private facilityModel(f: Pick<Facility, 'id'|'x'|'y'|'type'|'level'>) {
+    if (!this.town || !f.level) return;
+    const dir = buildingFrame(this.roadFacing(4000 + f.id, f.x, f.y), this.rot);
+    return this.places.frame('facility', facilityKey(f.type, f.level), dir);
+  }
+
+  private charm(type: number, dir: number, attached = false, spinning = false) {
+    // Face the camera on the board, but keep all eight frames during flight.
+    const facing = spinning || type >= 16 ? dir : dir < 4 ? 0 : 7;
+    const model = this.town ? this.places.frame('charm', type, facing) : undefined;
+    if (!GODS.has(type)) return model;
+    const frame = model ?? this.bank.board('Data', 395 + type)?.[dir];
+    if (!frame) return;
+    const size = godScale(type, attached, this.zoom, model ? undefined : frame.h * frame.scale);
+    return { ...frame, scale: frame.scale * size };
+  }
+
+  private drawCharm(type: number, dir: number, x: number, y: number, attached = false) {
+    const frame = this.charm(type, dir, attached);
+    if (!frame) return this.sprite('Data', 395 + type, dir, x, y);
+    const god = GODS.has(type);
+    const q = this.clearance(x, y, god ? 32 : 22, god ? 68 : 52, false);
+    const bob = type <= 10 && !this.motionPreference?.matches ? Math.sin(performance.now() / 380 + type) * 1.13 - 1.13 : 0;
+    paintPlace(this.ctx, frame, 'charm', x, y, this.zoom, { bob, alpha: q });
+  }
+
+  /** Scenery yields to players and gods. Board objects only yield to players. */
+  private clearance(x: number, y: number, w: number, h: number, scenery = true) {
+    let opacity = 1;
+    for (const p of this.revealPts) {
+      if (!scenery && p.god) continue;
+      const dy = (y-p.y) / this.zoom;
+      if (dy <= 0 || dy > h) continue;
+      const edge = Math.max(Math.abs(x-p.x) / this.zoom - w, dy-h+10, 6-dy);
+      opacity = Math.min(opacity, .34 + .66 * Math.max(0, Math.min(1,edge / 13)));
+    }
+    return opacity;
+  }
+  private readonly motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+  /** Special maps with their own architecture and multi-level lots retain their own facades. */
+  private estate(l: { id: number; facing: number; owner: number; level: number; chain: boolean | number }): EstateSpec | null {
+    if (!l.level && !l.owner) return null;
+    const mapId = this.game.board.mapId;
+    if (!this.town) return null;
+    const character = this.game.players[l.owner - 1]?.character;
+    return {
+      id: l.id, level: l.level, owner: l.owner, chain: !!l.chain, mapId,
+      color: CHARACTERS[character]?.color, frame: buildingFrame(l.facing, this.rot),
+    };
   }
 
   /** The sprite a lot shows now (a building, or the owner's flag on an empty one), as `draw` draws it. */
@@ -728,36 +915,57 @@ export class BoardView {
     const add = (p: Piece | null) => { if (p) pieces.push(p); };
     const g = this.game, b = g.board;
     if (s.at === 'actor') {
-      const a = this.actors.get(s.id)!, spr = this.spriteOf(s.id), frames = spr && this.bank.board('Data', spr.res);
+      const a = this.actors.get(s.id)!, spr = this.spriteOf(s.id);
       const layer = s.id === this.current ? Layer.current : s.id < g.npcBase ? Layer.player : Layer.npc;
-      if (frames) {
+      const pl = s.id < g.npcBase ? g.players[s.id] : undefined;
+      const pawn = pl && spr && this.vehicle(pl.character, spr.res) !== null && this.pawns.mask(s.id);
+      const frames = !pawn && spr && this.bank.board('Data', spr.res);
+      if (pawn) add(this.piece(pawn, q.x, q.y, q.y * 16 + layer));
+      else if (frames) {
         const fpd = Math.max(1, frames.length >> 3);
         add(this.piece(frames[screenDir(a.dir, this.rot) * fpd + Math.min(a.anim, fpd - 1)], q.x, q.y, q.y * 16 + layer, SPRITE_SIZE[spr.res]));
       } else add({ x: q.x - 18 * z, y: q.y - 60 * z, w: 36 * z, h: 64 * z, order: q.y * 16 + layer });
       // What rides with the person (a god, a time bomb) is picked as the person (05 §3.9).
       for (const o of this.objectSlots()) {
         if (!o.type || o.owner !== s.id + 1) continue;
-        const sd = screenDir(a.dir, this.rot), [ox, oy] = (o.type === 18 && g.players[s.id]?.god > 0 ? ATTACH_FAR : ATTACH)[sd];
+        const sd = screenDir(a.dir, this.rot), [ox, oy] = attachmentOffset(o.type, sd, g.players[s.id]);
         const x = q.x + ox * z, y = q.y + oy * z;
-        add(this.piece(this.bank.board('Data', 395 + o.type)?.[(sd + 4) & 7], x, y, y * 16));
+        const dir = (sd + 4) & 7;
+        add(this.piece(this.charm(o.type, dir, true) ?? this.bank.board('Data', 395 + o.type)?.[dir], x, y, y * 16));
       }
       // The bouncing marker over the head.
-      const my = q.y - ((g.players[s.id]?.bomb ? 84 : 66) + 6) * z;
+      const my = q.y - ((g.players[s.id]?.bomb ? this.bombLift(s.id) + 28 : 66) + 6) * z;
       pieces.push({ x: q.x - 12 * z, y: my - 4 * z, w: 24 * z, h: 20 * z, order: 1e9 });
     } else if (s.at === 'node') {
       const o = this.objectSlots().find(x => x.type && !x.owner && x.node === s.id);
-      if (o && !this.hiddenObjects.has(s.id)) add(this.piece(this.bank.board('Data', 395 + o.type)?.[screenDir(o.dir, this.rot)], q.x, q.y, q.y * 16));
+      if (o && !this.hiddenObjects.has(s.id)) {
+        const dir = screenDir(o.dir, this.rot);
+        add(this.piece(this.charm(o.type, dir) ?? this.bank.board('Data', 395 + o.type)?.[dir], q.x, q.y, q.y * 16));
+      }
     } else {
       const ref = s.id;
       if (ref > 2000 && ref < 4000) {
-        const sp = this.landSprite(b.lands[ref - 2001]);
-        if (sp) add(this.piece(this.bank.board('map', sp.res)?.[sp.frame], q.x, q.y, q.y * 16));
+        const l = b.lands[ref - 2001], house = this.estate(l);
+        if (house) add(this.piece(estateSprite(house), q.x, q.y, q.y * 16));
+        else {
+          const sp = this.landSprite(l);
+          if (sp) add(this.piece(this.bank.board('map', sp.res)?.[sp.frame], q.x, q.y, q.y * 16));
+        }
       } else if (ref > 4000 && ref < 6000) {
-        const sp = this.facilitySprite(b.facilities[ref - 4001]);
-        if (sp) add(this.piece(this.bank.board('map', sp.res)?.[sp.frame], q.x, q.y, q.y * 16));
+        const f = b.facilities[ref - 4001], model = this.facilityModel(f);
+        const flag = !f.level && f.owner ? this.estate({ ...f, facing: 0, chain: false }) : null;
+        if (model || flag) add(this.piece(model ?? estateSprite(flag!), q.x, q.y, q.y * 16));
+        else {
+          const sp = this.facilitySprite(f);
+          if (sp) add(this.piece(this.bank.board('map', sp.res)?.[sp.frame], q.x, q.y, q.y * 16));
+        }
       } else if (ref > 6000 && ref < 8000) {
         const co = b.companies[ref - 6001];
-        if (co?.resource) add(this.piece(this.bank.board('map', co.resource + 38)?.[buildingFrame(co.facing, this.rot)], q.x, q.y, q.y * 16));
+        if (co?.resource) {
+          const fr = buildingFrame(co.facing, this.rot);
+          const model = this.town ? this.places.frame('firm', co.resource, fr) : undefined;
+          add(this.piece(model ?? this.bank.board('map', co.resource + 38)?.[fr], q.x, q.y, q.y * 16));
+        }
       }
     }
     return { glow, pieces, anchor: q };
@@ -805,16 +1013,21 @@ export class BoardView {
   /** Runs `fn` with the camera where the view of actor `self` puts it (kept on the board), then puts it back. */
   private withCameraOn<T>(self: number | undefined, fn: () => T): T {
     const me = self !== undefined ? this.actors.get(self) : undefined, cam = { ...this.cam }, fy = this.fy;
+    const zoom = this.zoom;
+    this.zoom = this.normalScale;
     if (me?.visible) { this.fy = this.focusY; this.cam.x = me.x; this.cam.y = me.y; this.keepOnBoard(); }
-    try { return fn(); } finally { this.cam.x = cam.x; this.cam.y = cam.y; this.fy = fy; }
+    try { return fn(); } finally { this.cam.x = cam.x; this.cam.y = cam.y; this.fy = fy; this.zoom = zoom; }
   }
 
   /** Where an actor is drawn now, in CSS px of the canvas, and the view's zoom (CSS px per original pixel). */
-  screenOf(id: number): { x: number; y: number; zoom: number } | null {
+  screenOf(id: number): RollPawn | null {
     const a = this.actors.get(id);
     if (!a?.visible) return null;
     const w = this.at(a), q = this.project(w.x, w.y);
-    return { x: q.x, y: q.y, zoom: this.zoom };
+    const countdownHeight = this.game.players[id]?.bomb
+      ? this.bombLift(id) * this.zoom + countdownSize(this.zoom) + Math.max(2, this.zoom)
+      : undefined;
+    return { x: q.x, y: q.y, zoom: this.zoom, countdownHeight };
   }
 
   /**
@@ -831,13 +1044,23 @@ export class BoardView {
    * otherwise every spot may be picked and the map can be moved to find it. Resolves with the spot's index, or −1
    * when cancelled; `count` is how many spots can be picked at the start.
    */
-  pickSpots(spots: PickSpot[], opts: { onMiss: () => void; onScreen?: boolean; self?: number; choose?: (indices: number[]) => Promise<number> }):
+  pickSpots(spots: PickSpot[], opts: { onMiss: () => void; onScreen?: boolean; self?: number; show?: ShowTargets; choose?: (indices: number[]) => Promise<number> }):
     { done: Promise<number>; cancel: () => void; count: number } {
     let resolve!: (i: number) => void;
     const done = new Promise<number>(r => { resolve = r; });
     const all = new Set(spots.map((_, i) => i).filter(i => this.spotPos(spots[i])));
-    const pk = { spots, all, onScreen: !!opts.onScreen, resolve: (i: number) => { if (this.picking === pk) this.picking = null; resolve(i); }, onMiss: opts.onMiss, choose: opts.choose };
+    const pk = { spots, all, onScreen: !!opts.onScreen, resolve: (i: number) => {
+      if (this.picking === pk) {
+        this.picking = null;
+        if (pk.onScreen) this.updateScale();
+      }
+      resolve(i);
+    }, onMiss: opts.onMiss, choose: opts.choose, show: opts.show };
     this.picking = pk;
+    if (pk.onScreen) {
+      this.updateScale();
+      if (opts.self !== undefined) this.snapTo(opts.self);
+    }
     this.shapes.frame = -1;
     const count = pk.onScreen ? this.withCameraOn(opts.self, () => { this.shapes.frame = -1; const n = this.pickAllowed().length; this.shapes.frame = -1; return n; }) : all.size;
     // 重慶: nothing to pick on the level looked at: the first level that has some comes up.
@@ -986,8 +1209,9 @@ export class BoardView {
 
   /** Looks at a spot without following anyone (tapping the small map); false while the map may not move. */
   lookAt(x: number, y: number): boolean {
-    if (!this.canPan) return false;
+    if (!this.canInspect) return false;
     this.follow = null; this.endGlide(); this.cam.x = x; this.cam.y = y;
+    this.keepOnBoard();
     return true;
   }
 
@@ -1038,6 +1262,16 @@ export class BoardView {
       }, 1200);
       if (!this.alive || !this.startGlide(() => ({ x, y }), 450, finish)) { this.cam.x = x; this.cam.y = y; this.keepOnBoard(); finish(); }
     }));
+  }
+
+  /** Keep a hospital/prison portrait clear of the top toolbar on wide displays.
+   * Constrain the pan to the map as usual. Never edit the player's zoom setting. */
+  frameStay(x: number, y: number): () => void {
+    this.stayFactor = stayScale(this.baseZoom, z => {
+      const basis = this.basis(z), end = this.clampCam(x, y, basis);
+      return this.H * this.fy + basis.b * (x - end.x) + basis.d * (y - end.y);
+    });
+    return () => { this.stayFactor = 1; };
   }
 
   /** 鏡頭跟隨: false 標準 (every effect's spot is centred, as in the original), true 少動 (see panTo). */
@@ -1247,6 +1481,21 @@ export class BoardView {
   setPose(id: number, slot: number | null) { if (slot === null) this.pose.delete(id); else this.pose.set(id, slot); }
   private pose = new Map<number, number>();
 
+  // The ambulance / police clip finishes before the engine moves this player.
+  // Show the greeting at its destination without moving the real actor, changing
+  // their node or adding a selectable piece at the destination.
+  private arrivalLine?: { id: number; x: number; y: number; pose: 19 | 20 };
+  showArrivalLine(id: number, at: { x: number; y: number }, pose: 19 | 20) {
+    const shot = this.arrivalLine = { id, x: at.x, y: at.y, pose };
+    const restore = this.frameStay(at.x, at.y);
+    return () => {
+      if (this.arrivalLine === shot) {
+        this.arrivalLine = undefined;
+        restore();
+      }
+    };
+  }
+
   /** Shows an actor at its spot even if the rules already took it off the road (until the next sync). */
   show(id: number, visible = true) { this.actor(id).visible = visible; }
 
@@ -1368,84 +1617,113 @@ export class BoardView {
   private movers = new Map<number, { tx: number; ty: number; speed: number; done: () => void }>();
   private diceWait: { id: number; done: () => void } | null = null;
 
+  get usesLandingRig() { return !this.art.sea && this.game.board.mapId >= 0 && this.game.board.mapId <= 7; }
+
+  /** A landing uses the same clothes, vehicle and orientation as the first
+   * playable frame. Unsupported and missing rigs can still play the clip. */
+  async landFigure(id: number, x: number, y: number, quick: boolean) {
+    const p = this.game.players[id], spr = this.spriteOf(id);
+    if (!this.usesLandingRig || !p || !spr) return false;
+    const { character, dir } = p;
+    const vehicle = this.vehicle(character, spr.res);
+    if (vehicle === null) return false;
+    const reduced = !!this.motionPreference?.matches;
+    void this.pawns.prepare(id, character, vehicle);
+    const ready = await timeout(this.pawns.ready().then(() => this.pawns.loaded(id, vehicle)), 2200, false);
+    if (!ready) return false;
+    if (!quick) await this.panTo(x,y);
+    if (!reduced && this.alive) {
+      const color = CHARACTERS[character]?.color ?? 0xdb4143;
+      await this.fx.landing(559 + character, quick, (progress,now) => {
+        this.pawns.draw(this.ctx, id, { now, x, y, dir, rot:this.rot, character, vehicle, pace:this.pace },
+          this.project(x,y), this.zoom, {progress,color});
+      });
+    }
+    this.refollow();
+    return true;
+  }
+
   /** The dice throw: the character's throw animation once, then the tumbling dice and the faces (08 §2.4). */
   async dice(id: number, values: number[]) {
     const a = this.actor(id);
     // The first throw must not find its pictures still loading (it used to skip the whole animation).
     const spr = this.spriteOf(id);
     // …but never waits for them for long (a picture that does not come must not stop the game).
-    await watch('view.dice sprites', timeout(Promise.all([spr && this.bank.boardReady('Data', spr.res), this.bank.boardReady('Panel', 3 + Math.min(3, values.length), DICE_SCALE), this.bank.boardReady('Panel', 3, DICE_SCALE),
-      values.length > 3 && this.bank.boardReady('Panel', values.length, DICE_SCALE)]), 3000, null));
+    if (spr) {
+      const pl = this.game.players[id];
+      const vehicle = this.miniatureFrames(id, spr.res) ? this.vehicle(pl.character, spr.res) : null;
+      const ready = vehicle === null ? this.bank.boardReady('Data', spr.res)
+        : this.pawns.prepare(id, pl.character, vehicle);
+      await watch('view.dice sprites', timeout<unknown>(ready, 3000, null));
+    }
     const fpd = this.fpd(id);
     if (fpd) {
       a.phase = 2; a.anim = 0;
+      this.windup = { id, values, start: performance.now(), ms: Math.max(1, this.fpd(id) - this.alpha) * this.tickMs };
       this.diceWait?.done();
       await watch('view.dice', timeout(new Promise<void>(done => { this.diceWait = { id, done }; }), fpd * this.tickMs * 3 + 2000, undefined));
       if (this.diceWait?.id === id) this.diceWait = null;
     }
+    this.windup = null;
     a.phase = 0; a.anim = 0;
-    const tumble = this.bank.board('Panel', 3 + Math.min(3, values.length), DICE_SCALE);
-    // 4 or 5 dice (歌舞伎町's 確變骰子 on a car, 計程車券): the 3-dice throw and a 1- or 2-dice throw in a second row.
-    const ROW2: [number, number] = [24, 66];
-    const tumble2 = values.length > 3 ? this.bank.board('Panel', 3 + Math.min(2, values.length - 3), DICE_SCALE) : null;
-    const faces = this.bank.board('Panel', 3, DICE_SCALE);
-    const sd = screenDir(a.dir, this.rot), [tx, ty] = DICE_T[sd];
-    // Top-left of the 189×285 box in original view pixels, relative to the view centre (220, 260).
-    const ox = 136 + tx - 220, oy = 48 + ty - 260;
-    const box = (f: Frame, dx: number, dy: number) => {
-      // Smaller than the original's full-size tumble so it does not cover the board on a phone.
-      // Relative to where the thrower is drawn: the original's view is centred on them at (220, 260), but here the
-      // camera stops at the map's edge, so near an edge they are off centre.
-      const z = this.zoom * DICE_SCALE, s = z * f.scale, w = this.at(a), q = this.project(w.x, w.y);
-      this.ctx.drawImage(f.img, q.x + (ox + dx) * z - f.ax * s, q.y + (oy + dy) * z - f.ay * s, f.w * s, f.h * s);
+    // Keep the roll clock and result hold. Time the existing pair of sound
+    // cues to the first two actual contacts with the board.
+    const frameMs = Math.max(16, this.tickMs / 3), duration = frameMs * ROLL_FRAMES;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const t0 = performance.now();
+    this.release = { id, start: t0, ms: Math.min(220, duration * .22) };
+    const hand = this.pawns.hand(id), throwIndex = ++this.throwIndex;
+    const trajectories = values.map((_, i) => flight(i, throwIndex));
+    const impacts = [Math.min(...trajectories.map(f => f.first)), Math.min(...trajectories.map(f => f.second))];
+    let sounded = 0;
+    this.overlay = () => {
+      const elapsed = performance.now() - t0;
+      if (sounded < impacts.length && elapsed >= duration * impacts[sounded]) { sounded++; audio.sfx(Sfx.dice); }
+      const world = this.at(a);
+      paintDice(this.ctx, values, this.project(world.x, world.y), this.W, this.H, this.zoom, elapsed, duration, reduced, hand, throwIndex);
     };
-    if (tumble?.length) {
-      // The frame shown follows the clock (one per `frameMs`), so the tumble runs evenly whatever the timers do.
-      const frameMs = Math.max(16, this.tickMs / 3), n = tumble.length, t0 = performance.now();
-      let sounded = n < 30;
-      this.overlay = () => {
-        const i = Math.min(n - 1, Math.floor((performance.now() - t0) / frameMs));
-        // fcn_00419572: the tumble FLC sounds slot 2 (Effect#10) at frame 30 (flags 0x1e000000)…
-        if (i >= 29 && !sounded) { sounded = true; audio.sfx(Sfx.dice); }
-        box(tumble[i], 0, 0);
-        if (tumble2?.length) box(tumble2[Math.min(tumble2.length - 1, i)], ...ROW2);
-      };
-      await wait(frameMs * n);
-      if (!sounded) audio.sfx(Sfx.dice);
-    }
-    // …and again when it has stopped.
-    audio.sfx(Sfx.dice);
-    if (faces?.length) {
-      // The faces' three places (Panel#3); a 4th and 5th die (歌舞伎町's 計程車券) in a second row below the first two.
-      this.overlay = () => values.forEach((v, i) => { const f = faces[(i % 3) * 6 + v - 1]; if (f) box(f, 85 + (i >= 3 ? ROW2[0] : 0), 145 + (i >= 3 ? ROW2[1] : 0)); });
-    }
+    await wait(duration);
+    if (sounded < impacts.length) { sounded = impacts.length; audio.sfx(Sfx.dice); }
     // The faces stay long enough to read even at the doubled speeds.
     await wait(Math.max(400, 1000 * this.tickMs / 120));
     this.overlay = null;
+    this.release = null;
   }
 
   /**
    * Loads what every turn needs before the first one: each player's still, walking and throwing sprites for the
-   * current vehicle, the robot doll, the tumbling dice and the faces.
+   * current vehicle, the robot doll and the board markers.
    */
   warm() {
+    if (!this.art.sea && this.game.board.nodes.some(n => n.noDrop)) void this.pawns.prepareWater();
     const keep = new Map(this.actors);
     for (const [id, a] of keep) {
       if (id >= this.game.npcBase) continue;
       if (this.game.world && !this.game.players[id]?.placed) continue;   // 大富豪模式: only who is in this city
       const phase = a.phase;
-      for (const ph of [0, 1, 2]) { a.phase = ph; const r = this.spriteOf(id); if (r) void this.bank.boardReady('Data', r.res); }
+      const pl = this.game.players[id], sprite = this.spriteOf(id);
+      const vehicle = pl && sprite ? this.vehicle(pl.character, sprite.res) : null;
+      if (vehicle !== null) void this.pawns.prepare(id, pl.character, vehicle);
+      for (const ph of [0, 1, 2]) {
+        a.phase = ph;
+        const r = this.spriteOf(id);
+        if (r && !this.miniatureFrames(id, r.res)) void this.bank.boardReady('Data', r.res);
+      }
       a.phase = phase;
     }
-    for (const id of [3, 4, 5, 6]) void this.bank.boardReady('Panel', id, DICE_SCALE);
+
     for (const res of [521, 522]) void this.bank.boardReady('Data', res);
+    if (!this.art.padImages) {
+      for (const aux of new Set(this.game.board.nodes.map(markerFor))) prepareMarker(aux);
+    }
   }
 
-  /** Frames per direction of the actor's current sprite (0 if not loaded yet). */
+  /** Frames per direction (0 while the legacy sprite is loading). */
   private fpd(id: number): number {
     const r = this.spriteOf(id);
-    const f = r && this.bank.board('Data', r.res);
-    return f ? Math.max(1, f.length >> 3) : 0;
+    if (!r) return 0;
+    const count = this.miniatureFrames(id, r.res) || this.bank.board('Data', r.res)?.length;
+    return count ? Math.max(1, count >> 3) : 0;
   }
 
   /** How far the frame being drawn is into the current tick (0..1). */
@@ -1551,7 +1829,7 @@ export class BoardView {
    * maps after it, 「先只針對以後的新地圖打開」). localStorage rich4.reveal = off | fade to compare.
    */
   private revealMode: 'off' | 'fade' | 'cutout' = 'off';
-  private revealPts: { x: number; y: number }[] = [];
+  private revealPts: { x: number; y: number; god?: boolean }[] = [];
   private revealCanvas: HTMLCanvasElement | null = null;
 
   /**
@@ -1594,6 +1872,14 @@ export class BoardView {
     return true;
   }
 
+  /** Reserve the full ZZZ animation height. Using the current frame's
+   * bounds would make the number bob up and down every other step. */
+  private bombLift(id: number) {
+    if (!this.game.players[id]?.sleepwalk) return 80;
+    const top = this.bank.board('Data', 414)?.reduce((v,f) => Math.max(v, f.ay*f.scale), 0) ?? 0;
+    return Math.max(95, top + 5);
+  }
+
   private sprite(archive: Archive, res: number, frame: number, sx: number, sy: number, tint?: number, frozen = false, size = 1) {
     const frames = this.bank.board(archive, res);
     const f = frames?.[frame];
@@ -1616,8 +1902,8 @@ export class BoardView {
   }
 
   /** Where the camera may be for a wanted point (the view corners' offsets from the camera do not depend on it). */
-  private clampCam(x: number, y: number): { x: number; y: number } {
-    const { a, b, c, d } = this.basis(), det = a * d - b * c, out = { x, y };
+  private clampCam(x: number, y: number, basis = this.basis()): { x: number; y: number } {
+    const { a, b, c, d } = basis, det = a * d - b * c, out = { x, y };
     let lx = Infinity, hx = -Infinity, ly = Infinity, hy = -Infinity;
     for (let i = 0; i < 4; i++) {
       const u = (i & 1 ? this.W : 0) - this.W / 2, v = (i & 2 ? this.H : 0) - this.H * this.fy;
@@ -2204,13 +2490,21 @@ export class BoardView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ground.draw(ctx, { a: a * dpr, b: b * dpr, c: c * dpr, d: d * dpr, e: e * dpr, f: f * dpr }, W, H,
       `${this.rot}|${this.zoom}|${dpr}|${this.groundGen}`, this.edgeColor(),
-      (x, area) => { if (t) t.paint(x, area, this.art.ground); else x.drawImage(this.art.ground, 0, 0); }, changed);
+      (x, area) => {
+        if (t) t.paint(x, area, this.art.ground); else x.drawImage(this.art.ground, 0, 0);
+        paintScenery(x, this.game.board, area);
+      }, changed);
   }
 
   /** Camera for this frame: a glide in progress, else easing after the followed actor (time-based, see `glide`). */
   private moveCamera() {
     const now = performance.now(), dt = this.lastDraw ? Math.min(100, now - this.lastDraw) : 16.7;
     this.lastDraw = now;
+    const target = this.baseZoom * this.stayFactor;
+    if (this.zoom !== target) {
+      const dz = this.zoom - target;
+      this.zoom = Math.abs(dz) < 0.0005 ? target : target + dz * Math.exp(-dt / 90);
+    }
     // The same easing per 60th of a second whatever the frame rate: the camera 0.25 of the way; the dialog offset
     // 0.1 (0.2 until issue #11: the map slid up for a box too quickly).
     this.fy += (this.focusY - this.fy) * (1 - Math.pow(0.9, dt / 16.7));
@@ -2236,6 +2530,8 @@ export class BoardView {
     const g = this.game, ctx = this.ctx, b = g.board, lv = this.art.levels;
     this.frameNo++;
     this.moveCamera();
+    // Cinematics cover the entire viewport. Ticks and camera easing keep running.
+    if (this.canvas.parentElement?.classList.contains('playing-film')) return;
 
     // 1. Ground: the whole texture under one affine transform (08 §4.3), kept drawn in chunks (`GroundCache`).
     const { a, b: bb, c, d } = this.basis();
@@ -2258,7 +2554,7 @@ export class BoardView {
     // Who a tall piece (a city wall, a tower) must not hide (the user 2026-11-19: 「角色在城牆根下被擋住」): the
     // actors' screen points; the pieces in front of them fade or open a hole round them (revealMode).
     this.revealPts = [];
-    if (this.revealMode !== 'off') for (const [id, a] of this.actors) {
+    if (this.town || this.revealMode !== 'off') for (const [id, a] of this.actors) {
       if (!a.visible) continue;
       const w = this.at(a), q = visible(w.x, w.y);
       if (q && (id >= g.npcBase || g.players[id])) this.revealPts.push({ x: q.x, y: q.y });
@@ -2341,7 +2637,10 @@ export class BoardView {
       if (!n.aux) return;
       const p = visible(n.x, n.y, 60);
       // 自建地圖 (ui/maker): the pads at the size the editor shows (a square a step away stays clear of them)
-      if (p) this.sprite('map', 24, n.aux - 1, p.x, p.y, undefined, false, this.art.padScale ?? 1);
+      const scale = this.art.padScale ?? 1;
+      if (p && !drawMarker(ctx, markerFor(n), p.x, p.y, this.zoom * scale)) {
+        this.sprite('map', 24, n.aux - 1, p.x, p.y, undefined, false, scale);
+      }
     };
     if (!lv) for (const n of b.nodes) drawPad(n);   // 重慶: each plate's own (drawPlate)
     // 岔路箭頭 (docs/rules/14): a small arrow on the grass beside every fork, under buildings and players
@@ -2383,6 +2682,12 @@ export class BoardView {
     const ownerColor = (o: number) => (o ? CHARACTERS[g.players[o - 1]?.character ?? 0].color : 0);
 
     // While a clip plays, the lots keep their look until the clip's redraw frame (11 §0.2): draw a snapshot.
+    const previous = this.lotSnap, builtAt = performance.now();
+    if (!this.lotsFrozen && this.town) {
+      const reduce = !!this.motionPreference?.matches;
+      b.lands.forEach((l, i) => this.construction.update(l.id, previous.lands[i], l, builtAt, this.pace, reduce));
+      b.facilities.forEach((f, i) => this.construction.update(f.id + 4000, previous.facilities[i], f, builtAt, this.pace, reduce));
+    }
     if (!this.lotsFrozen) this.lotSnap = { lands: b.lands.map(l => ({ level: l.level, chain: l.chain, owner: l.owner })), facilities: b.facilities.map(f => ({ level: f.level, type: f.type, owner: f.owner })) };
     const snap = this.lotsFrozen ? this.lotSnap : null;
     for (const [li, live] of b.lands.entries()) {
@@ -2393,7 +2698,26 @@ export class BoardView {
       if (!p) continue;
       let fr = buildingFrame(lv ? lv.facing.lands[li][0] : l.facing, this.rot);
       if (l.tmpState && !lv) this.decal(fr & 1, l.tmpState & 1, p.x, p.y);
-      if (l.level) {
+      const house = this.estate(l);
+      if (house) {
+        addAt(lvl, p.y, Layer.building, () => {
+          ctx.save();
+          ctx.globalAlpha *= this.clearance(p.x, p.y, 26, 10 + l.level * 14);
+          paintEstate(ctx, house, p.x, p.y, this.zoom, this.construction.progress(l.id, builtAt));
+          ctx.restore();
+          const fl = this.flashing;
+          if (fl?.refs.has(l.id + 2000)) {
+            const v = BoardView.FLASH[Math.floor((builtAt - fl.start) / 30)];
+            if (v) {
+              ctx.save();
+              ctx.globalAlpha *= Math.abs(v) / 31;
+              ctx.filter = v > 0 ? 'brightness(3.5)' : 'brightness(0)';
+              paintEstate(ctx, house, p.x, p.y, this.zoom);
+              ctx.restore();
+            }
+          }
+        });
+      } else if (l.level) {
         const mkh = this.mkHouse(l); if (mkh) fr = buildingFrame(this.doorToRoad(l.id + 2000, l.x, l.y), this.rot);
         const res = mkh ?? (lv ? cqHouseSprite(lv, li, l.level) : undefined) ?? kbHouseSprite(g, l) ?? jqHouseSprite(g, l) ?? cityLotSprite(g, l) ?? (l.chain ? 79 + houseSet(b) : 39 + houseSet(b) * 5 + l.level - 1); // 歌舞伎町's houses (21)
         addAt(lvl, p.y, Layer.building, () => { this.sprite('map', res, fr, p.x, p.y, ownerColor(l.owner)); this.neon(res, fr, p.x, p.y, l.id + 2000); this.flashOver(l.id + 2000, 'map', res, fr, p.x, p.y); });
@@ -2404,6 +2728,7 @@ export class BoardView {
       if (g.rules?.lotFlag?.(l.id + 2000)) addAt(lvl, p.y + 1, Layer.building, () => this.lotFlag(p.x, p.y));
       if (this.highlight === l.id - 1) addAt(lvl, p.y, Layer.zzz + 1, () => this.ring(p.x, p.y));
     }
+    let assembling = false;
     for (const [fi, live] of b.facilities.entries()) {
       const fa = { ...live, ...snap?.facilities[fi] };
       const lvl = lv ? lv.facilities[fi] : 0;
@@ -2412,7 +2737,29 @@ export class BoardView {
       if (!p) continue;
       let fr = buildingFrame(lv ? lv.facing.facilities[fi][0] : 0, this.rot);
       if (fa.tmpState && !lv) this.decal(2 + (fr & 1), fa.tmpState & 1, p.x, p.y);
-      if (fa.level) {
+      const large = this.facilityModel(fa);
+      const progress = this.construction.progress(fa.id + 4000, builtAt);
+      const building = this.town && progress < 1 && fa.level > 0;
+      const parts = building ? this.places.parts(fa.type, fa.level, buildingFrame(this.roadFacing(fa.id+4000, fa.x, fa.y),this.rot)) : undefined;
+      if (building) assembling = true;
+      const deed = !fa.level && fa.owner ? this.estate({ ...fa, facing: 0, chain: false }) : null;
+      if (large) {
+        addAt(lvl, p.y, Layer.building, () => {
+          const ref = fa.id + 4000, fl = this.flashing;
+          const prior = progress < 1 && fa.level > 1 ? this.facilityModel({ ...fa, level: fa.level - 1 }) : undefined;
+          paintPlace(ctx, large, 'facility', p.x, p.y, this.zoom, {
+            progress, parts, previous: prior, owner: fa.owner, color: ownerColor(fa.owner),
+            flash: fl?.refs.has(ref) ? BoardView.FLASH[Math.floor((builtAt-fl.start)/30)] : undefined,
+            alpha: this.clearance(p.x,p.y,45,41 + fa.level*10),
+          });
+        });
+      } else if (building) {
+        // Hold the previous floor while a just-purchased design decodes.
+        const prior = fa.level > 1 && this.facilityModel({ ...fa, level: fa.level - 1 });
+        if (prior) addAt(lvl, p.y, Layer.building, () => paintPlace(ctx,prior,'facility',p.x,p.y,this.zoom));
+      } else if (deed) {
+        addAt(lvl, p.y, Layer.building, () => paintEstate(ctx,deed,p.x,p.y,this.zoom,progress));
+      } else if (fa.level) {
         const cq = lv && fa.type !== 1 ? cqFacSprite(lv, fi, fa) : undefined; // 重慶's 麻將館, 小吃街, 火鍋店, 研究所 (docs/rules/33 §6)
         const mkf = this.mkFac(fa);
         if (mkf) fr = buildingFrame(this.doorToRoad(fa.id + 4000, fa.x, fa.y), this.rot);   // 長安's: the door to the road
@@ -2428,12 +2775,19 @@ export class BoardView {
       }
       if (g.rules?.lotFlag?.(fa.id + 4000)) addAt(lvl, p.y + 1, Layer.building, () => this.lotFlag(p.x, p.y));
     }
+    if (!assembling) this.places.releaseParts();
     for (const [ci, co] of b.companies.entries()) {
       if (!co.resource) continue;
       const lvl = lv ? lv.companies[ci] : 0;
       const p = visible(co.x, co.y, 260);
       const res = lv ? cqCompanySprite(lv, ci, co.resource + 38) : co.resource + 38, fr = buildingFrame(lv ? lv.facing.companies[ci][0] : co.facing, this.rot);
-      if (p) addAt(lvl, p.y, Layer.building, () => this.sprite('map', res, fr, p.x, p.y, ownerColor(co.controller)));
+      if (p) addAt(lvl, p.y, Layer.building, () => {
+        const model = this.town ? this.places.frame('firm', co.resource, fr) : undefined;
+        if (model) paintPlace(ctx,model,'firm',p.x,p.y,this.zoom,{
+          owner:co.controller, color:ownerColor(co.controller), alpha:this.clearance(p.x,p.y,42,78),
+        });
+        else this.sprite('map', res, fr, p.x, p.y, ownerColor(co.controller));
+      });
     }
     for (const [li, ls] of b.landscapes.entries()) {
       if (!ls.resource) continue;
@@ -2442,6 +2796,9 @@ export class BoardView {
       if (p) addAt(lv ? lv.landscapes[li] : 0, p.y, Layer.building, () => {
         // 重慶: a landmark's own size and facing from the map editor (editor/site/remake.html)
         const res = ls.resource + 38, fr = buildingFrame(lv?.landscape_face?.[li] ?? ls.facing, this.rot);
+        const model = this.town ? this.places.frame('view', ls.resource, fr) : undefined;
+        if (model) return paintPlace(ctx, model, 'view', p.x, p.y, this.zoom,
+          { alpha: this.clearance(p.x,p.y,33,64) });
         const sz = lv?.landscape_scale?.[li] ?? this.art.landscapeScale?.[li] ?? 1;
         if (!this.revealSprite('map', res, fr, p.x, p.y, sz)) this.sprite('map', res, fr, p.x, p.y, this.bank.placeholderOutline('map', res) ? 0x202020 : undefined, false, sz);
         this.neon(res, fr, p.x, p.y, 8000 + li);
@@ -2488,13 +2845,15 @@ export class BoardView {
         const pl = g.players[o.owner - 1], a = pl && this.actors.get(pl.id);
         if (!pl || !a?.visible || g.offRoad(pl)) continue;
         const sd = screenDir(a.dir, this.rot), w = this.at(a), q = this.project(w.x, w.y);
-        const far = o.type === 18 && pl.god > 0;
-        const [ox, oy] = (far ? ATTACH_FAR : ATTACH)[sd];
+        const [ox, oy] = attachmentOffset(o.type, sd, pl);
         const x = q.x + ox * this.zoom, y = q.y + oy * this.zoom;
-        addOn(pl.node, y, Layer.building, () => this.sprite('Data', 395 + o.type, (sd + 4) & 7, x, y));
+        if (this.town && GODS.has(o.type)) this.revealPts.push({ x, y, god: true });
+        addOn(pl.node, y, Layer.building, () => this.drawCharm(o.type, (sd + 4) & 7, x, y, true));
       } else if (o.node && !this.hiddenObjects.has(o.node)) {
         const n = nodeById(b, o.node), p = n && visible(n.x, n.y);   // (a square of the half not shown: 盛世起航)
-        if (p) addOn(o.node, p.y, Layer.building, () => this.sprite('Data', 395 + o.type, screenDir(o.dir, this.rot), p.x, p.y));
+        if (!p) continue;
+        if (this.town && GODS.has(o.type)) this.revealPts.push({ x: p.x, y: p.y, god: true });
+        addOn(o.node, p.y, Layer.building, () => this.drawCharm(o.type, screenDir(o.dir, this.rot), p.x, p.y));
       }
     }
 
@@ -2558,6 +2917,26 @@ export class BoardView {
       const layer = id === this.current ? Layer.current : id < g.npcBase ? Layer.player : Layer.npc;
       const on = (draw: () => void) => (pl ? addOn(pl.node, p.y, layer, draw) : addAt(top, p.y, layer, draw));
       on(() => {
+        const vehicle = pl ? this.vehicle(pl.character, spr.res) : null;
+        if (pl && vehicle !== null) {
+          const now = performance.now(), release = this.release, windup = this.windup;
+          const toss = a.phase === 2 ? Math.min(1, windup?.id === id ? (now - windup.start)/windup.ms
+            : (a.anim + this.alpha) / Math.max(1, this.fpd(id)))
+            : release?.id === id && now < release.start + release.ms ? 1 + (now - release.start) / (2 * release.ms) : undefined;
+          if (this.pawns.draw(ctx, id, {
+            now, x: w.x, y: w.y, dir: a.dir, rot: this.rot, vehicle, character: pl.character,
+            walk: !vehicle && a.phase === 1 ? { frame: a.anim, frames: this.fpd(id) } : undefined,
+            demolition: a.phase === 3 ? { frame: a.anim, frames: this.fpd(id) } : undefined,
+            sleepwalking: pl.sleepwalk > 0,
+            event: eventPose(spr.res - CHAR_BASE - CHAR_STRIDE * pl.character),
+            toss, reduced: !!this.motionPreference?.matches, frozen: spr.frozen, pace: this.pace,
+          }, p, this.zoom)) {
+            if (windup?.id === id && toss !== undefined && !this.motionPreference?.matches) {
+              paintGrip(ctx,windup.values,p,this.W,this.H,this.zoom,toss,beat => this.pawns.hand(id,beat),this.throwIndex+1);
+            }
+            return;
+          }
+        }
         const frames = this.bank.board('Data', spr.res);
         if (!frames) return;
         const fpd = Math.max(1, frames.length >> 3);
@@ -2567,6 +2946,17 @@ export class BoardView {
       if (pl?.sleepwalk) on(() => this.sprite('Data', 414, a.zzz, p.x, p.y));
     }
 
+    const arrival = this.arrivalLine;
+    if (arrival && !this.art.sea) {
+      const player = g.players[arrival.id], spot = this.project(arrival.x,arrival.y);
+      if (player) add(TOP - 3, 0, () => {
+        this.pawns.draw(ctx, arrival.id, {
+          now: performance.now(), x: arrival.x, y: arrival.y, dir: player.dir,
+          rot: this.rot, character: player.character, vehicle: 0, event: arrival.pose,
+          pace: this.pace, reduced: !!this.motionPreference?.matches,
+        }, spot, this.zoom);
+      });
+    }
     this.fx.draw(add);
     // The discs of what an effect is about lie on the ground, under whatever stands on them (11 §7.1).
     for (const sp of this.markSpots()) { const p = visible(sp.x, sp.y, 120); if (p) add(p.y, -1, () => this.markDisc(p.x, p.y, sp.r)); }
@@ -2605,15 +2995,19 @@ export class BoardView {
         for (const fn of [...this.fogListeners]) fn();
       }
     }
+    // Hard rain and snow belong above the scenery and sea fog (TOP - 2),
+    // but below navigation arrows (TOP - 1), speech and event captions.
+    const weather = this.overWorld;
+    if (weather) addAt(top, TOP - 1.5, 0, () => {
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      try { weather(ctx, this.W, this.H, this.dpr, this.zoom); } catch (err) { this.oops('weather', err); }
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }, false);
     items.sort((x, y) => x.key - y.key);
     // One picture that fails (released, not decodable) must not take the rest of the frame with it.
     for (const it of items) { try { it.draw(); } catch (err) { this.oops('sprite', err); } }
     if (lv) this.levelBadge(ctx, top);
-    if (this.overWorld) {
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      try { this.overWorld(ctx, this.W, this.H, this.dpr, this.zoom); } catch (err) { this.oops('weather', err); }
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    }
+
     if (this.game.board.facilities.some(f => f.tag)) this.plotTags();
     if (this.street || this.game.rt || this.game.players.some(p => this.game.isBeggar(p))) this.badges();
     if (this.marks.size || this.markNodes.size) this.drawMarks();
@@ -2621,7 +3015,9 @@ export class BoardView {
     // Picking (09 §7.5): the spots that may be picked glow, drawn over the board so icons do not hide them.
     if (this.picking) {
       const t = performance.now() / 220, z = this.zoom, pulse = 0.5 + 0.5 * Math.sin(t), shapes = this.pickShapes();
-      for (const i of this.pickAllowed()) {
+      const allowed = this.pickAllowed();
+      this.picking.show?.(allowed, shapes, this.W, this.H);
+      for (const i of allowed) {
         const s = this.picking.spots[i], sh = shapes[i];
         if (!sh) continue;
         const q = sh.glow, r = BoardView.spotRadius(s);
@@ -2638,7 +3034,7 @@ export class BoardView {
         ctx.fill(); ctx.stroke();
         if (s.at === 'actor') {
           // A bouncing marker over the figure, so a person to tap reads apart from a square.
-          const y = q.y - ((g.players[s.id]?.bomb ? 84 : 66) + 6 * pulse) * z; // above the head (and a bomb's count)
+          const y = q.y - ((g.players[s.id]?.bomb ? this.bombLift(s.id) + 28 : 66) + 6 * pulse) * z; // above the head (and a bomb's count)
           ctx.beginPath();
           ctx.moveTo(q.x, y + 12 * z); ctx.lineTo(q.x - 9 * z, y); ctx.lineTo(q.x + 9 * z, y); ctx.closePath();
           ctx.fillStyle = 'rgba(255, 226, 60, .95)'; ctx.fill(); ctx.stroke();
@@ -2653,24 +3049,24 @@ export class BoardView {
       const pl = g.players[o.owner - 1], a = pl && this.actors.get(pl.id);
       if (!a?.visible) continue;
       const w = this.at(a), q = this.project(w.x, w.y);
-      ctx.font = `700 ${Math.round(14 * this.zoom)}px system-ui`;
+      const size = countdownSize(this.zoom);
+      const y = q.y - this.bombLift(pl.id) * this.zoom;
+      ctx.save();
+      ctx.font = `700 ${size}px system-ui`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = '#fff';
-      ctx.strokeStyle = '#000';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#16223b';
+      ctx.lineWidth = Math.max(3, this.zoom * 2);
+      ctx.lineJoin = 'round';
       const life = (o as { life?: number }).life ?? 0;
-      ctx.strokeText(String(life), q.x, q.y - 60 * this.zoom);
-      ctx.fillText(String(life), q.x, q.y - 60 * this.zoom);
+      ctx.strokeText(String(life), q.x, y);
+      ctx.fillText(String(life), q.x, y);
+      ctx.restore();
     }
 
-    // Steps left: Data#517 digits under the view.
-    if (this.stepsLeft !== null && this.stepsLeft > 0) {
-      const digits = String(this.stepsLeft), z = this.zoom;
-      digits.split('').forEach((ch, i) => {
-        const x = this.W / 2 + (25 - digits.length * 25 + 50 * i) * z, y = Math.min(this.H - 20, this.H * this.fy + 140 * z);
-        this.sprite('Data', 517, 8 + Number(ch), x, y);
-      });
-    }
+    const people = this.stepsLeft ? g.players.map(p => this.screenOf(p.id)).filter(p => p !== null) : [];
+    this.stepCounter.draw(ctx, this.stepsLeft, this.W / 2, this.H * this.fy + 140 * this.zoom, this.H, this.zoom, people);
     this.overlay?.();
   }
 
@@ -2772,7 +3168,7 @@ export class BoardView {
       if (!list.length || !a?.visible || g.offRoad(p)) continue;
       const w = this.at(a), q = this.project(w.x, w.y);
       // Above the head, and above a carried bomb's count.
-      let y = q.y - ((p.bomb ? 78 : 64) * z) - fs * 0.4;
+      let y = q.y - ((p.bomb ? this.bombLift(p.id) + 18 : 64) * z) - fs * 0.4;
       ctx.save();
       ctx.font = `800 ${fs}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
@@ -2900,11 +3296,11 @@ export class BoardView {
    * Where a player's attached god is drawn (08 §3.5): world point of the player, screen offset by the
    * attach table, frame = (player's screen direction + 4) & 7.
    */
-  attachedAt(id: number): { at: { x: number; y: number }; offset: [number, number]; frame: number } | null {
+  attachedAt(id: number, type: number): { at: { x: number; y: number }; offset: [number, number]; frame: number } | null {
     const a = this.actors.get(id);
     if (!a) return null;
-    const sd = screenDir(a.dir, this.rot), [ox, oy] = ATTACH[sd];
-    return { at: { x: a.x, y: a.y }, offset: [ox, oy], frame: (sd + 4) & 7 };
+    const sd = screenDir(a.dir, this.rot), [ox, oy] = attachmentOffset(type, sd, this.game.players[id]);
+    return { at: this.at(a), offset: [ox, oy], frame: (sd + 4) & 7 };
   }
 
   private objectAt(node: number): { type: number; dir: number } | undefined {

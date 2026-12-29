@@ -4,6 +4,7 @@
  * the matching method; a method resolves when the original would let the game go on.
  */
 import { Game, SPEED } from '../core/game';
+import { awayReason } from './statuses';
 import { worldSize } from '../core/board';
 import { cardScene, toolScene } from './screens/card-fx';
 import { resultBox } from './screens/event-result';
@@ -267,6 +268,22 @@ export class MapDirector {
     if (!o.stay) this.view.refollow();
   }
 
+  /** On miniature boards the roof and crane are already animated by the
+   * estate renderer. Reveal that change once, without a second opaque clip. */
+  private async workerBuild(at: Pt) {
+    const view = this.view;
+    if (!view.town) return this.clipAt(553, at, { bake: 44, sound: Sfx.robot });
+    try {
+      if (!this.quick) await view.panTo(at.x, at.y);
+      view.thawLots();
+      audio.sfx(Sfx.build);
+      if (!this.quick && view.constructionHold) await sleep(view.constructionHold);
+    } finally {
+      view.thawLots();
+      if (!this.quick) view.refollow();
+    }
+  }
+
   /**
    * Fireworks when a house reaches level 5 (`fcn_0040b0cd`: the clip Data#523, 66 × 42 ms, centred on the lot).
    * Drawn in code (fireworks.ts) for the same time, with the clip's sound from its first frame; the camera goes
@@ -289,7 +306,9 @@ export class MapDirector {
     const p = this.player(s.p), n = this.game.node(s.node);
     if (!p) return;
     this.view.hide(p.id);
-    await this.clipAt(559 + p.character, { x: n.x, y: n.y });
+    if (!await this.view.landFigure(p.id, n.x, n.y, this.quick)) {
+      await this.clipAt(559 + p.character, { x: n.x, y: n.y });
+    }
   }
 
   /** Buying a lot: a third lot of the same street (`fcn_0044f627(name, 0)`). */
@@ -388,23 +407,32 @@ export class MapDirector {
     // A turn spent in prison or hospital (fcn_0040c912): on rand() & 1 the prisoner's / patient's event[19] /
     // [20] (face 2), then 「%s坐牢中\n\n還剩%d天！」 for 1500 ms.
     const stuck = parseStuck(s.text);
+    // Update the remaining days even on hibernation turns where the camera stays put.
+    if (stuck) this.hud.refresh();
     // 冬眠: the message alone, the camera stays where it is (the user 2026-11-25); main.ts 'turn' does not go there either.
     if (stuck?.what === '冬眠中') { await this.hud.flash(`${stuck.name}冬眠中\n\n還剩${stuck.days}天！`, 1200); return true; }
     if (stuck) {
       // The camera on them where they sit it out (docs/rules/11 §7.1): the hospital or the prison (shown there in
       // the gown / prison clothes while the notice is up), a hotel's square.
       const v = this.view, at = this.where(p.id), inside = stuck.what === '住院中' || stuck.what === '坐牢中';
-      if (at) {
-        if (p.node) v.markNodes.add(p.node);
-        if (inside && !v.actorAt(p.id)?.visible) { v.setPose(p.id, stuck.what === '住院中' ? 19 : 20); v.show(p.id); }
-        await v.panTo(at.x, at.y);
-      }
-      const slot = stuckLament(stuck.what, this.rand2());
-      if (slot !== null) await this.ev(p.id, slot, Face.cry, !!at);
-      await this.hud.flash(`${stuck.name}${stuck.what}\n\n還剩${stuck.days}天！`, 1500);
-      if (at) {
-        v.unmark();
-        if (inside && this.game.offRoad(p)) { v.show(p.id, false); v.setPose(p.id, null); }
+      const restore = inside && at ? v.frameStay(at.x, at.y) : undefined;
+      try {
+        if (at) {
+          if (p.node) v.markNodes.add(p.node);
+          if (inside && !v.actorAt(p.id)?.visible) { v.setPose(p.id, stuck.what === '住院中' ? 19 : 20); v.show(p.id); }
+          await v.panTo(at.x, at.y);
+        }
+        const slot = stuckLament(stuck.what, this.rand2());
+        if (slot !== null) await this.ev(p.id, slot, Face.cry, !!at);
+        const subject = inside && at ? this.staySubject(at, stuck.what === '住院中') : undefined;
+        const what = stuck.what === '消失中' && p.vanish ? awayReason(p.vanish) : stuck.what;
+        await this.hud.flash(`${stuck.name}${what}\n\n還剩${stuck.days}天！`, 1500, subject);
+      } finally {
+        restore?.();
+        if (at) {
+          v.unmark();
+          if (inside && this.game.offRoad(p)) { v.show(p.id, false); v.setPose(p.id, null); }
+        }
       }
       return true;
     }
@@ -412,9 +440,17 @@ export class MapDirector {
     if (/^使用.+卡$|^使用.+符$/.test(s.text)) return true;
     // Inside a news or fate entry the result box names who goes to hospital or prison.
     if (this.eventOpen && /住院\d+天|坐牢\d+天/.test(s.text)) return true;
+    if (/住院\d+天|坐牢\d+天/.test(s.text)) {
+      const present = this.admission(p.id);
+      try {
+        this.hud.refresh();
+        await this.hud.flash(s.text, 1500, present?.subject);
+      } finally { present?.finish(); }
+      return true;
+    }
     // Messages that are the original's message box, not a character's line: the god luck check
     // (fcn_0044b896 → fcn_00440cac(text, 1500), fortune.asm loc_0044ce35 …).
-    if (/顯靈|住院\d+天|坐牢\d+天|保佑\n|作祟\n/.test(s.text)) { await this.hud.flash(s.text, 1500); return true; }
+    if (/顯靈|保佑\n|作祟\n/.test(s.text)) { await this.hud.flash(s.text, 1500); return true; }
     // 盛世起航 at sea: what happened is told on a label, the camera on the ship; the cloud is for a reaction (isReport)
     if (this.view.art.sea && isReport(s.text)) {
       const at = this.where(p.id);
@@ -448,6 +484,29 @@ export class MapDirector {
     if (!at) return;
     this.view.markNodes.add(node);
     await this.view.panTo(at.x, at.y);
+  }
+
+  private staySubject(at: Pt, hospital: boolean) {
+    const v = this.view;
+    // The four original maps use the same hospital but different jails.
+    const resources = hospital ? [144] : [224, 242, 259];
+    const landmark = v.town && this.game.board.landscapes.find(l =>
+      resources.includes(l.resource) && Math.hypot(l.x - at.x, l.y - at.y) < 180);
+    return () => ({
+      ...v.project(at.x, at.y), zoom: v.zoomLevel,
+      building: landmark ? v.project(landmark.x, landmark.y) : undefined,
+    });
+  }
+
+  /** After the transfer the actor is already off the road. Keep the destination
+   * portrait through the short stop and the admission notice as well. */
+  admission(id: number) {
+    const p = this.player(id), v = this.view;
+    if (!p || (!p.hospital && !p.prison) || p.vanish || v.art.sea || v.actorAt(id)?.visible) return;
+    const at = this.where(id);
+    if (!at) return;
+    const finish = v.showArrivalLine(id, at, p.hospital ? 19 : 20);
+    return { finish, subject: this.staySubject(at, !!p.hospital) };
   }
 
   /** Before a screen of an fx about a place: the camera there (docs/rules/11 §7.1); `after` takes it back. */
@@ -545,7 +604,7 @@ export class MapDirector {
   async fx(s: Fx): Promise<boolean> {
     const pre = s.kind === 'god-attach' ? [GOD_CLIP[Number(s.data?.type)]?.res].filter((r): r is number => !!r)
       : FX_CLIPS[s.kind] ?? [];
-    if (pre?.length) void preloadClips(this.view.bank, pre);
+    if (pre?.length && !(this.view.town && pre[0] === 553)) void preloadClips(this.view.bank, pre);
     await this.idle();
     const v = this.view, p = this.player(s.p);
     switch (s.kind) {
@@ -690,7 +749,7 @@ export class MapDirector {
       case 'god-line': await this.ev(s.p, Number(s.data?.line), Face.laugh); return true;
       case 'god-detach': {
         if (!p) return false;
-        const type = Number(s.data?.type), att = v.attachedAt(p.id);
+        const type = Number(s.data?.type), att = v.attachedAt(p.id, type);
         if (att) {
           await v.panTo(att.at.x, att.at.y);
           audio.sfx(Sfx.godLeaves);
@@ -818,7 +877,7 @@ export class MapDirector {
         if (!at) { v.thawLots(); return false; }
         v.freezeLots();
         await this.tool(p.id, 8, Face.normal);
-        await this.clipAt(553, at, { bake: 44, sound: Sfx.robot });
+        await this.workerBuild(at);
         if (s.data?.done) await this.fireworks(at);
         return true;
       }
@@ -897,9 +956,11 @@ export class MapDirector {
         else await this.clipAt(538, here, { bake: 18, at: { 17: () => v.hide(p.id) }, sound: Sfx.police });
         const n = hospital ? this.game.hospitalNode() : this.game.prisonNode();
         if (n) {
-          await v.panTo(n.x, n.y);
-          await this.line(p.id, Face.cry, EVENT_LINES[p.character]?.[hospital ? 20 : 19], true, true, { x: n.x, y: n.y }, undefined, hospital ? 'hospital' : 'prison');
-          v.refollow();
+          const finish = v.showArrivalLine(p.id, n, hospital ? 19 : 20);
+          try {
+            await v.panTo(n.x, n.y);
+            await this.line(p.id, Face.cry, EVENT_LINES[p.character]?.[hospital ? 20 : 19], true, true, { x: n.x, y: n.y }, undefined, hospital ? 'hospital' : 'prison');
+          } finally { finish(); v.refollow(); }
         }
         return true;
       }
@@ -909,9 +970,10 @@ export class MapDirector {
         if (!p) return false;
         const alien = s.kind === 'alien';
         const days = Number(s.data?.days) || 3;
-        // The line comes while still on the road (the original sets the days after it).
-        await this.badDays(p.id, days, true);
+        // The rules have already marked the player as away. Keep their road
+        // pose visible for the goodbye as well as the start of the pickup.
         v.show(p.id);
+        await this.badDays(p.id, days, true);
         // 激情歲月's 下放 / 審查 cards: the 解放 truck and its 紅衛兵 take the player (docs/rules/24 §6)
         if (!alien && this.game.rules?.vanishLabel?.(this.game, p) && await v.takeAway(p.id, false)) return true;
         await this.clipAt(alien ? 533 : 558, this.pos(p.id), { bake: alien ? 28 : 20, at: { [alien ? 27 : 19]: () => v.hide(p.id) }, sound: alien ? Sfx.ufo : Sfx.airplane });
@@ -984,9 +1046,9 @@ export class MapDirector {
         if (!p) return false;
         const ref = Number(s.data?.ref), at = v.lotPos(ref);
         if (!at) return false;
-        // The rules already raised it: the old look stays until the clip's frame 44 (flags 0x2c0001, Effect#0x5b).
+        // Hold the previous building until the camera reaches the plot.
         v.freezeLots();
-        await this.clipAt(553, at, { bake: 44, sound: Sfx.robot });
+        await this.workerBuild(at);
         if (s.data?.top) {
           if (s.data?.own) await this.ev(p.id, 15, Face.normal);
           await this.fireworks(at);

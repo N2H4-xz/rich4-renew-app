@@ -45,7 +45,7 @@ describe.skipIf(!have)('大富豪模式 shops (17 §3.10)', () => {
     const { w } = world();
     const pool = w.cities[0].cards.remaining;
     expect(w.cities.every(c => c.cards.remaining === pool)).toBe(true);
-    expect(pool[0]).toBe(6); // 均富卡 2 × 3
+    expect(pool[0]).toBe(1); // one 均富卡 across all five cities
     expect(pool[1]).toBe(6); // 均貧卡 2 × 3
     expect(pool[5]).toBe(18); // 轉向卡 6 × 3
     expect(pool[13]).toBe(18); // 停留卡 6 × 3
@@ -72,7 +72,8 @@ describe.skipIf(!have)('大富豪模式 shops (17 §3.10)', () => {
     delete s.world.sharedPool; delete s.world.pool3;
     s.cities.forEach((c, i) => { (c.modules.cards as { remaining: number[] }).remaining = Array.from({ length: 36 }, () => i); });
     const v = loadWorld(s);
-    expect(v.cities[2].cards.remaining[0]).toBe(6); // 0 + 1 + 2 + 3 + 4, never above × 3
+    expect(v.cities[2].cards.remaining[0]).toBe(1);
+    expect(v.cities[2].cards.remaining[1]).toBe(6); // 0 + 1 + 2 + 3 + 4, never above × 3
     expect(v.cities[2].cards.remaining[35]).toBe(0);
     expect(v.cities.map(c => c.cards.wanted)).toEqual([1, 1, 1, 1, 1]);
   });
@@ -200,10 +201,10 @@ describe.skipIf(!have)('大富豪模式 shops (17 §3.10)', () => {
     const { g, me } = world();
     me.cards = [1, 1, 31];
     g.tools.sellCard(me, 0);
-    expect(g.cards.remaining[0]).toBe(6);
-    g.cards.remaining[0] = 4;
+    expect(g.cards.remaining[0]).toBe(1);
+    g.cards.remaining[0] = 0;
     g.tools.sellCard(me, 0);
-    expect(g.cards.remaining[0]).toBe(5);
+    expect(g.cards.remaining[0]).toBe(1);
     g.tools.sellCard(me, 0);
     expect(g.cards.remaining[30]).toBe(10); // 飛行卡: 10 in the country at most
   });

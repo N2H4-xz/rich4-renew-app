@@ -91,11 +91,11 @@ export const KB_CARDS: readonly CardDef[] = [
   def(38, '暴走卡', 80, 0, 0, 0, '歌舞伎町：這回合走完，馬上再來完整的一回合'),
 ];
 /**
- * The remake's copies per card at a new game (the user 2026-10-19; docs/rules/04 §1): 均富 1→2, 購地 4→5, 換地 4→3,
- * 換屋 4→3, 轉向 3→6, 改建 8→4, 搶奪 4→3, 停留 4→6, 復仇 4→2, 免費 4→5, 免罪 4→5, 送神符 3→4, 請神符 3→4 (102 in all). `CardDef.supply` keeps
+ * The remake's copies per card at a new game (docs/rules/04 §1): 均富 stays at 1, 購地 4→5, 換地 4→3,
+ * 換屋 4→3, 轉向 3→6, 改建 8→4, 搶奪 4→3, 停留 4→6, 復仇 4→2, 免費 4→5, 免罪 4→5, 送神符 3→4, 請神符 3→4 (101 in all). `CardDef.supply` keeps
  * the original's numbers; REMAKE_CARD_SUPPLY off plays them (the golden test checks it).
  */
-export const REMAKE_SUPPLY: Readonly<Record<number, number>> = { 1: 2, 3: 5, 4: 3, 5: 3, 6: 6, 7: 4, 13: 3, 14: 6, 18: 2, 20: 5, 21: 5, 22: 4, 23: 4 };
+export const REMAKE_SUPPLY: Readonly<Record<number, number>> = { 3: 5, 4: 3, 5: 3, 6: 6, 7: 4, 13: 3, 14: 6, 18: 2, 20: 5, 21: 5, 22: 4, 23: 4 };
 export const REMAKE_CARD_SUPPLY = { on: true };
 
 /**
@@ -121,15 +121,19 @@ const COPY_DEF = def(COPY_CARD, '複製卡', 100, 4, 0, 0, '大富豪模式：�
  */
 const TYCOON_DECK: readonly CardDef[] = [...CARDS, ...TYCOON_CARDS, ...KB_CARDS, COPY_DEF];
 /** Copies per card at a new game (the remake's numbers), index = id - 1: the tycoon deck's fixed shelf weights. */
-export const deckSupply = (tycoon: boolean): number[] =>
-  (tycoon ? TYCOON_DECK : CARDS).map(c => (REMAKE_CARD_SUPPLY.on ? REMAKE_SUPPLY[c.id] ?? c.supply : c.supply));
+export const deckSupply = (tycoon: boolean, level?: string): number[] => {
+  const pool = (tycoon ? TYCOON_DECK : CARDS).map(c => (REMAKE_CARD_SUPPLY.on ? REMAKE_SUPPLY[c.id] ?? c.supply : c.supply));
+  // A room with an older client needs its original draw weights to stay in sync.
+  if (REMAKE_CARD_SUPPLY.on && !ruleOn(level, 'single-wealth-card')) pool[0] = 2;
+  return pool;
+};
 /**
  * 大富豪模式's nationwide card pool (17 §3.10, the user 2026-11-20: 「全國一個牌池，每種卡張數是普通模式的3倍，取消常備卡」):
- * every card's copies × 3 (轉向卡, 停留卡 too), but 飛行卡, 電車卡, 遣返卡 and 召集卡 10 each in the whole country.
+ * one 均富卡, other copies × 3 (轉向卡, 停留卡 too), but 飛行卡, 電車卡, 遣返卡 and 召集卡 10 each in the whole country.
  * No card is always on the shelf any more; the 通緝卡 stays one per city (Cards.wanted).
  */
 export const TYCOON_POOL_TIMES = 3;
-export const TYCOON_POOL_FIXED: Readonly<Record<number, number>> = { 31: 10, 32: 10, 33: 10, 35: 10 };
+export const TYCOON_POOL_FIXED: Readonly<Record<number, number>> = { 1: 1, 31: 10, 32: 10, 33: 10, 35: 10 };
 export const tycoonPool = (): number[] => deckSupply(true).map((n, i) => TYCOON_POOL_FIXED[i + 1] ?? n * TYCOON_POOL_TIMES);
 const ALL_CARDS: readonly CardDef[] = TYCOON_DECK;
 export const cardDef = (id: number): CardDef | undefined => ALL_CARDS[id - 1];
@@ -207,7 +211,7 @@ export class Cards {
 
   /** New game: fill the pool from the card table (04 §1). */
   init(): void {
-    this.remaining = this.g.hellRules() ? hellSupply(this.g.players.length) : deckSupply(!!this.g.world);
+    this.remaining = this.g.hellRules() ? hellSupply(this.g.players.length) : deckSupply(!!this.g.world, this.g.settings.level);
     // 自訂規則: a banned card has no copies — never drawn, never on a shelf
     this.remaining = this.remaining.map((n, i) => (this.g.banned('cards', i + 1) ? 0 : n));
     for (const p of this.g.players) p.cards = [];

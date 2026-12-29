@@ -20,11 +20,15 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 export class StatusStrip {
   readonly el: HTMLElement;
+  private readonly main: HTMLButtonElement;
   private readonly line: HTMLElement;
   private readonly count: HTMLElement;
   private readonly list: HTMLElement;
   private readonly memo = new StatusMemo();
   private items: TimedStatus[] = [];
+  private bombs = new Map<number, TimedStatus>();
+  /** Readers share the strip's turn-aware day counts, including the last day. */
+  get active(): readonly TimedStatus[] { return this.items; }
   private at = 0;
   private shownKey = '';
   private lastHtml = '';
@@ -37,23 +41,30 @@ export class StatusStrip {
     this.el.className = 'ss';
     this.el.hidden = true;
     this.el.innerHTML = '<button class="ss-tog" type="button" aria-label="收起狀態"></button><button class="ss-main" type="button" aria-label="全部狀態"><span class="ss-line"></span><span class="ss-n"></span></button><div class="ss-list" hidden></div>';
+    this.main = this.el.querySelector<HTMLButtonElement>('.ss-main')!;
+    this.main.setAttribute('aria-expanded', 'false');
     this.line = this.el.querySelector('.ss-line')!;
     this.count = this.el.querySelector('.ss-n')!;
     this.list = this.el.querySelector('.ss-list')!;
     const tog = this.el.querySelector<HTMLButtonElement>('.ss-tog')!;
     tog.onclick = e => { e.stopPropagation(); this.setFolded(!this.folded); };
-    this.el.querySelector<HTMLButtonElement>('.ss-main')!.onclick = e => {
+    this.main.onclick = e => {
       e.stopPropagation();
       if (this.folded) { this.setFolded(false); return; }
-      this.list.hidden = !this.list.hidden;
-      this.render();
+      this.setList(this.list.hidden);
     };
-    this.list.onclick = e => { e.stopPropagation(); this.list.hidden = true; };
+    this.list.onclick = e => { e.stopPropagation(); this.setList(false); };
     // a tap anywhere else closes the list
-    stage.addEventListener('pointerdown', e => { if (!this.list.hidden && !this.el.contains(e.target as Node)) this.list.hidden = true; }, true);
+    stage.addEventListener('pointerdown', e => { if (!this.list.hidden && !this.el.contains(e.target as Node)) this.setList(false); }, true);
     stage.append(this.el);
     this.applyFold();
     this.update();
+  }
+
+  private setList(open: boolean) {
+    this.list.hidden = !open;
+    this.main.setAttribute('aria-expanded', String(open));
+    this.render();
   }
 
   private setFolded(v: boolean) {
@@ -67,8 +78,8 @@ export class StatusStrip {
     const tog = this.el.querySelector<HTMLButtonElement>('.ss-tog')!;
     tog.textContent = this.folded ? '◀' : '▶';
     tog.setAttribute('aria-label', this.folded ? '展開狀態' : '收起狀態');
-    if (this.folded) this.list.hidden = true;
-    this.render();
+    if (this.folded) this.setList(false);
+    else this.render();
   }
 
   /** Reads the game again (the HUD's refresh: each step of the game). */
@@ -76,9 +87,11 @@ export class StatusStrip {
     let items: TimedStatus[] = [];
     try { items = timedStatuses(this.game, this.memo); } catch { items = []; } // (a display: never in the game's way)
     this.items = items;
+    this.bombs.clear();
+    for (const row of items) if (row.p !== undefined && row.key.endsWith(':bomb')) this.bombs.set(row.p, row);
     if (!items.length) {
       this.el.hidden = true;
-      this.list.hidden = true;
+      if (!this.list.hidden) this.setList(false);
       this.stop();
       return;
     }
@@ -89,6 +102,22 @@ export class StatusStrip {
     this.render();
     if (was) this.place();
     this.start();
+  }
+
+  /** Bomb life changes after a step, often without a board or HUD event.
+   * Read the same slot as the head label. Resolve transfers before the next
+   * movement, payment or dialogue, without ticking any game counters. */
+  syncBombSteps() {
+    if (!this.bombs.size && !this.game.players.some(p => p.bomb)) return false;
+    let changed = false;
+    for (const p of this.game.players) {
+      const row = this.bombs.get(p.id);
+      const left = p.bomb && p.whoPlays && !p.bankrupt ? this.game.objects.slots[p.bomb - 1]?.life ?? 0 : 0;
+      if (!!row !== (left > 0)) { this.update(); return true; }
+      if (row && row.left !== left) { row.left = left; changed = true; }
+    }
+    if (changed) this.render();
+    return changed;
   }
 
   private start() {
@@ -120,13 +149,16 @@ export class StatusStrip {
     if (!n) return;
     const s = this.items[this.at];
     this.shownKey = s.key;
-    const html = this.row(s);
+    // The list already contains the active row. Repeating a sentence above it
+    // looks like a second penalty, particularly when there is only one.
+    const html = this.list.hidden ? this.row(s)
+      : `<span class="ss-t">全部狀態</span><b class="ss-d">· ${n} 項</b>`;
     if (html !== this.lastHtml) {
       this.lastHtml = html;
       this.line.innerHTML = html;
       if (roll) { this.line.classList.remove('roll'); void this.line.offsetWidth; this.line.classList.add('roll'); }
     }
-    const c = n > 1 ? `${this.at + 1}/${n}` : '';
+    const c = this.list.hidden && n > 1 ? `${this.at + 1}/${n}` : '';
     if (this.count.textContent !== c) this.count.textContent = c;
     this.el.dataset.n = String(n);
     if (!this.list.hidden) {

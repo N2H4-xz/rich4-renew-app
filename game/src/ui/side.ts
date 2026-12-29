@@ -2,6 +2,7 @@
  * The right-hand column of the original screen (docs/rules/09 §3-§4): the player panel with its four tabs and
  * the calendar. Both are laid out in original pixels (200×280 and 200×200) and scaled as a whole.
  */
+import { icon } from './coast/icons';
 import { blindsTag, chipMode } from './finale';
 import { kbPanelTags } from './kabukicho'; // 歌舞伎町's signs (docs/rules/21)
 import { jqPanelTags, jqRules, shownWeekday, shownYear } from './jiqing'; // 激情歲月's 學習班 sign, the year from 1966 (docs/rules/24)
@@ -18,16 +19,13 @@ const money = (n: number) => (chipMode() ? `${Math.trunc(n / 100).toLocaleString
 /** NPCs by actor id − npcBase (actors 4..7 and the doll 8 with up to 4 players; 12..16 in 大富豪模式). */
 const NPC_NAMES = ['小偷', '強盜', '流氓', '間諜', '機器娃娃'];
 const TABS = ['資金', '地產', '股票', '其他'];
-/** Centre of each tab's coloured face in Panel#0 (y; x is 184), measured on the redraw: the faces are slanted and
- * sit left of the 24 px column, so the labels are centred on them rather than on the 70 px bands. */
-const TAB_MID = [38, 106, 175, 243];
+const ROW_ART = [['cash','bank','total'], ['land','shop','factory'], ['stocks','cash','factory'], ['ticket','loan','insurance']];
 const ROWS = [['現　金', '存　款', '總資產'], ['土　地', '連鎖店', '設　施'], ['總市值', '成　本', '經營權'], ['點　券', '貸　款', '保險期']];
 /** 大富翁城 (chips only, 19 §2): the chips, the casinos' worth and the two together; no deposit. */
 const CHIP_ROWS = ['籌　碼', '賭　場', '總資產'];
 /** Month → season photo (0x475218): 0 spring, 1 summer, 2 autumn, 3 winter. */
 const SEASON = [3, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3];
-/** Top of the three value bands in the redrawn panel art (measured; the original's are at 96/160/224). */
-const BANDS = [97, 155, 213];
+const BANDS = [110, 158, 206];
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
 /** A long name (派對模式's own names, up to 7 characters) gets smaller to stay on its line; the characters' are unchanged. */
@@ -41,18 +39,20 @@ function teamTag(g: Game, p: Player, small = false): string {
 }
 
 /** A map with figures of its own (盛世起航's sea, ui/sea-info.ts): the four tabs' names, and each tab's three figures —
- * a figure with an `icon` shows it on its band, over `bg(tab)`, the panel without the original's pictures. */
+ * a figure can supply an `icon` in place of the standard artwork. */
 export interface PanelBook { tabs: string[]; rows: { label: string; value: string; icon?: string }[][] }
 
 export class PlayerPanel {
   readonly el: HTMLElement;
   /** Set by main.ts for a map whose players have other things than lots and stocks: the panel's tabs for player p, or null (the original's). */
   book: ((p: Player) => PanelBook | null) | null = null;
-  /** The panel's picture for a tab of `book` whose rows bring their own icons. */
-  bookBg: (tab: number) => string = () => '';
+
   /** Each player remembers their own tab (0x48be24). */
   private tabs: number[] = [0, 0, 0, 0];
   private shown = -1;
+  private readonly rowArt = ROW_ART.map(row => row.map(icon));
+  private previous = '';
+  private figures?: { who: number; tab: number; values: string[] };
   /** 視窗組 2: the 200×80 panel with only cash and deposit (09 §4.4). */
   compact = false;
 
@@ -77,8 +77,9 @@ export class PlayerPanel {
     const p = g.players[who], ch = CHARACTERS[p.character], tab = this.tabs[who] ?? 0;
     this.el.classList.toggle('compact', this.compact);
     if (this.compact) {
-      const bg = this.bank.art('Panel', 0, 4), face = this.bank.art('Data', 2, p.character);
-      this.el.innerHTML = `${bg ? `<img class="pp-bg" src="${bg.src}" alt="">` : ''}
+      this.previous = ''; this.figures = undefined;
+      const face = this.bank.art('Data', 2, p.character);
+      this.el.innerHTML = `
         <div class="pp-face small" style="--c:${hex(ch.color)}">${face ? `<img src="${face.src}" alt="">` : ''}</div>${teamTag(g, p, true)}
         <div class="pp-cname"${fit(`${playerName(p)}${sideFlag.of(p.id) ? '旗' : ''}`, 116, 18)}>${sideFlag.of(p.id)}${playerName(p)}</div><div class="pp-cbar" style="--c:${hex(ch.color)}"></div>
         ${chipMode() ? `<div class="pp-cl" style="top:46px">籌碼</div><div class="pp-cv" style="top:44px">${money(p.cash)}</div>`
@@ -86,27 +87,53 @@ export class PlayerPanel {
         <div class="pp-cl" style="top:56px">存款</div><div class="pp-cv" style="top:54px">${money(p.bank)}</div>`}`;
       return;
     }
-    const book = this.book?.(p) ?? null, own = book?.rows[tab], ownBg = own?.some(r => r.icon) ? this.bookBg(tab) : '';
-    const bg = ownBg ? { src: ownBg } : this.bank.art('Panel', 0, tab);
+    const book = this.book?.(p) ?? null, own = book?.rows[tab];
     const values = own ? own.map(r => r.value) : this.values(who, tab);
     const labels = own ? own.map(r => r.label) : tab === 0 && chipMode() ? CHIP_ROWS : ROWS[tab];
     const tabs = book?.tabs ?? TABS;
     const loanDays = tab === 3 && p.loan ? Math.max(0, Math.round((serial(p.loanDue) - serial(g.date)))) : 0;
     const face = this.bank.art('Data', 2, p.character);
-    this.el.innerHTML = `
-      ${bg ? `<img class="pp-bg" src="${bg.src}" alt="">` : ''}
-      <div class="pp-face" style="--c:${hex(ch.color)}">${face ? `<img src="${face.src}" alt="">` : ''}</div>${teamTag(g, p)}
-      <div class="pp-name"${fit(`${playerName(p)}${sideFlag.of(p.id) ? '旗' : ''}`, 96, 21)}>${sideFlag.of(p.id)}${playerName(p)}</div>
-      <div class="pp-bar" style="--c:${hex(ch.color)}"></div>
+    const tags = `
       ${p.ally ? `<div class="pp-ally" title="同盟">${this.mini(g.players[p.ally - 1]?.character ?? 0)}</div>` : ''}
       ${p.autopilot ? '<div class="pp-auto">托管中</div>' : ''}
       ${kbPanelTags(g, p)}${jqPanelTags(g, p)}
-      ${g.world ? g.world.hooks.overlordTitles(p).map((t, i) => `<div class="pp-overlord" style="--i:${i}">${t}</div>`).join('') : ''}
-      ${own ? own.map((r, i) => (r.icon ? `<img class="pp-ico" src="${r.icon}" style="top:${BANDS[i]}px" alt="" draggable="false">` : '')).join('') : ''}
+      ${g.world ? g.world.hooks.overlordTitles(p).map((t, i) => `<div class="pp-overlord" style="--i:${i}">${t}</div>`).join('') : ''}`.trim();
+    const html = `
+      <div class="pp-seat" style="--c:${hex(ch.color)}">${p.id + 1}P</div>
+      <div class="pp-face" style="--c:${hex(ch.color)}">${face ? `<img src="${face.src}" alt="">` : ''}</div>${teamTag(g, p)}
+      <div class="pp-name${tags ? ' has-tags' : ''}"${fit(`${playerName(p)}${sideFlag.of(p.id) ? '旗' : ''}`, 96, 21)}>${sideFlag.of(p.id)}${playerName(p)}</div>
+      <div class="pp-bar" style="--c:${hex(ch.color)}"></div>
+      ${tags ? `<div class="pp-tags">${tags}</div>` : ''}
+      ${labels.map((_, i) => {
+        const src = own?.[i]?.icon;
+        return `<i class="pp-chip-art" style="top:${BANDS[i]}px">${src ? `<img src="${src}" alt="" draggable="false">` : this.rowArt[tab][i]}</i>`;
+      }).join('')}
       ${labels.map((label, i) => `<div class="pp-row" style="top:${BANDS[i]}px">
         <span class="pp-label">${label}${i === 1 && loanDays ? `<em>${loanDays}天</em>` : ''}</span><span class="pp-value${values[i].length > 11 ? ' longer' : values[i].length > 8 ? ' long' : ''}">${values[i]}</span></div>`).join('')}
       <div class="pp-price">${g.rules?.noPriceIndex ? '' : `物價指數 ${g.priceIndex}`}${blindsTag()}</div>
-      ${tabs.map((t, i) => `<button class="pp-tab${i === tab ? ' on' : ''}" data-tab="${i}" style="top:${TAB_MID[i] - 35}px">${t.split('').join('<br>')}</button>`).join('')}`;
+      ${tabs.map((t, i) => `<button class="pp-tab${i === tab ? ' on' : ''}" aria-pressed="${i === tab}" data-tab="${i}" style="left:${9 + i*46}px">${t}</button>`).join('')}`;
+    if (html === this.previous) return;
+    const before = this.figures;
+    this.previous = html;
+    this.el.innerHTML = html;
+    this.figures = {who, tab, values};
+    // Refresh can run on every step. Animate a balance only when that same balance changes.
+    if (before?.who === who && before.tab === tab && !own) {
+      this.el.querySelectorAll('.pp-value').forEach((cell, i) => {
+        const asInt = (s: string) => Number(s.replace(/[^0-9-]/g, ''));
+        const change = asInt(values[i]) - asInt(before.values[i]);
+        if (!change) return;
+        cell.classList.add(change > 0 ? 'pp-up' : 'pp-down');
+        if (tab === 0 && cell.parentElement) {
+          const diff = document.createElement('span');
+          diff.className = 'pp-diff';
+          diff.setAttribute('aria-hidden', 'true');
+          diff.textContent = (change > 0 ? '+' : '−') + Math.abs(change).toLocaleString('en-US');
+          diff.addEventListener('animationend', () => diff.remove(), { once: true });
+          cell.parentElement.append(diff);
+        }
+      });
+    }
   }
 
   private mini(character: number): string {
@@ -115,8 +142,8 @@ export class PlayerPanel {
   }
 
   private npc(actor: number) {
-    const bg = this.bank.art('Panel', 0, 5);
-    this.el.innerHTML = `${bg ? `<img class="pp-bg" src="${bg.src}" alt="">` : ''}<div class="pp-name npc">${NPC_NAMES[actor - this.game.npcBase] ?? ''}</div>`;
+    this.previous = ''; this.figures = undefined;
+    this.el.innerHTML = `<div class="pp-name npc">${NPC_NAMES[actor - this.game.npcBase] ?? ''}</div>`;
   }
 
   /** The three numbers of a tab (09 §4.3). */
@@ -149,7 +176,7 @@ export class Calendar {
   /** RICH4.CFG +12: 0 day view, 1 month view. */
   private monthView = false;
 
-  constructor(readonly game: Game, readonly bank: SpriteBank) {
+  constructor(readonly game: Game) {
     this.el = document.createElement('div');
     this.el.className = 'cal';
     try { this.monthView = localStorage.getItem('rich4.calendar') === 'month'; } catch { /* default */ }
@@ -165,7 +192,7 @@ export class Calendar {
   update() {
     if (jqRules(this.game)) { this.tearOff(); return; }
     const d = this.game.date, m = month(d), w = weekday(d), red = w === 0;
-    const photo = this.bank.art('Panel', 2, (this.monthView ? 4 : 0) + SEASON[m - 1]);
+    const season = SEASON[m - 1];
     let body = '';
     if (this.monthView) {
       const first = weekday(pack(year(d), m, 1)), n = daysInMonth(year(d), m);
@@ -174,17 +201,17 @@ export class Calendar {
         body += `<span class="cal-d${cell % 7 === 0 ? ' red' : ''}${i === day(d) ? ' today' : ''}" style="left:${x}px;top:${y}px">${i}</span>`;
       }
     } else {
-      body = `<div class="cal-wd${red ? ' red' : ''}">${WEEKDAYS[w].split('').join('<br>')}</div>
+      body = `<div class="cal-wd${red ? ' red' : ''}">${WEEKDAYS[w]}</div>
         <div class="cal-day${red ? ' red' : ''}">${day(d)}</div>`;
     }
-    const sun = this.bank.art('Panel', 2, this.monthView ? 9 : 8), moon = this.bank.art('Panel', 2, this.monthView ? 10 : 11);
+    this.el.classList.toggle('month-grid', this.monthView);
     // Today's weather (the remake's addition, docs/rules/16): a small toy icon with its name; none on the theme maps.
     const wx = weatherMode() === 2 ? null : todayWeather(this.game);
     const wxBox = wx ? `<div class="cal-wx${this.monthView ? ' month' : ''}" data-wx="${wx.kind}" title="今日天氣：${WEATHER_NAME[wx.kind]}">${weatherIcon(wx.kind)}<span>${WEATHER_NAME[wx.kind]}</span></div>` : '';
-    this.el.innerHTML = `${photo ? `<img class="cal-bg" src="${photo.src}" alt="">` : ''}
-      ${this.monthView ? '' : `${sun ? `<img class="cal-icon" src="${sun.src}" style="left:22px;top:20px" alt="">` : ''}${moon ? `<img class="cal-icon" src="${moon.src}" style="left:52px;top:21px" alt="">` : ''}`}
-      <button class="cal-hit" data-view="day" style="left:8px" aria-label="日視圖"></button>
-      <button class="cal-hit" data-view="month" style="left:38px" aria-label="月視圖"></button>
+    this.el.innerHTML = `<div class="cal-scene" data-season="${season}" aria-hidden="true"></div>
+      <button class="cal-hit" data-view="day" aria-label="日視圖" aria-pressed="${!this.monthView}">日</button>
+      <button class="cal-hit" data-view="month" aria-label="月視圖" aria-pressed="${this.monthView}">月</button>
+      ${this.monthView ? `<div class="cal-labels">${[...'日一二三四五六'].map(l => `<span>${l}</span>`).join('')}</div>` : ''}
       <div class="cal-year">${shownYear(this.game, d)}</div><div class="cal-month">${m}月</div>${body}${wxBox}`;
   }
 

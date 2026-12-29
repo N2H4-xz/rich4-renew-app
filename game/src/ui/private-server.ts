@@ -6,7 +6,8 @@
  * A 私服 is reached at 「host:port」 over plain http/ws (no certificate: a mainland VPS needs no 備案 that way). Its
  * /info says what it is; the public list lives on our relay (tools/party-relay/servers.mjs).
  */
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { LanInfo } from './lan-info';
 import { officialRelays } from './net-peer';
 import { deviceId } from './party-presence';
 import { cleanBanner, cleanNext, cleanSocials, cleanTicker, ownerText, safeLink, type Banner, type NextEvent, type Social, type Ticker } from './private-server-news';
@@ -237,8 +238,7 @@ export async function findRoomServer(code: string): Promise<string> {
   } catch { return ''; }
 }
 
-interface LanInfoPlugin { caps(): Promise<{ server?: boolean }> }
-const LanInfo = registerPlugin<LanInfoPlugin>('LanInfo');
+
 let can: Promise<boolean> | null = null;
 /**
  * Whether this install reaches a 私服: the PC version and the Android app (plain connections allowed since 1.0); the

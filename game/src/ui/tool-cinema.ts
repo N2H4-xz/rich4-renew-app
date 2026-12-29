@@ -18,10 +18,7 @@ import { audio, Sfx } from './audio';
 import { fxScreens, type ScreenContext } from './screens/registry';
 import './tool-cinema.css';
 
-type Cam = 'push' | 'pull' | 'panl' | 'panr' | 'rise' | 'sink' | 'dive';
-type Fx = 'sparks' | 'fall' | 'speed' | 'glow' | 'beam' | 'swirl' | 'flash' | 'flicker' | 'aim' | 'shake' | 'quake' | 'sepia';
-/** `at`: what to keep in frame when a tall phone screen crops the wide shot (the object-position; centre by default). */
-interface Shot { cam: Cam; fx?: Fx[]; c?: string; ms?: number; at?: string; title?: [string, string?]; sfx?: number }
+import { CinemaFrame, type Shot } from './coast/film';
 interface Script { name: string; verb: string; shots: [Shot, Shot, Shot, Shot] }
 
 const GOLD = '#ffd36a', CYAN = '#7ff0ff', RED = '#ff4a3a', PURPLE = '#c48aff', ICE = '#e8f6ff';
@@ -149,56 +146,60 @@ export async function toolCinema(ctx: ScreenContext, key: string, pid?: number):
   const ic = tool ? (t => ctx.bank.art(t.archive, t.id, t.frame))(toolIcon(tool)) : card ? ctx.bank.art('Data', 570 + card, 0) : null;
   const name = card ? cardName(card) : sc.name;
   const k = Math.max(0.7, ctx.scale());
-  const dots = (n: number) => Array.from({ length: n }, (_, i) => `<i style="--x:${(i * 37) % 100};--dl:${((i * 0.13) % 1.4).toFixed(2)}s;--s:${0.5 + (i % 5) * 0.25}"></i>`).join('');
-  const layer = (f: Fx) => {
-    switch (f) {
-      case 'sparks': return `<div class="tc-sparks">${dots(26)}</div>`;
-      case 'fall': return `<div class="tc-fall">${dots(30)}</div>`;
-      case 'speed': return '<div class="tc-speed"></div>';
-      case 'glow': return '<div class="tc-glow"></div>';
-      case 'beam': return '<div class="tc-beam"></div>';
-      case 'swirl': return '<div class="tc-swirl"></div>';
-      case 'flicker': return '<div class="tc-flicker"></div>';
-      case 'aim': return '<div class="tc-aim"></div>';
-      default: return '';
-    }
-  };
+  const picture = new CinemaFrame();
   const root = document.createElement('div');
   root.className = 'tc';
-  root.innerHTML = sc.shots.map((s, i) => {
-    const fx = s.fx ?? [];
-    const cls = ['tc-shot', `cam-${s.cam}`, ...fx.filter(f => f === 'shake' || f === 'quake' || f === 'sepia' || f === 'flash').map(f => `fx-${f}`)].join(' ');
-    return `<div class="${cls}" style="--d:${Math.round((s.ms ?? 1050) * k + 300)}ms;${s.c ? `--c:${s.c}` : ''}"><div class="tc-cam"><img src="${SHOT(key, i + 1)}" alt=""${s.at ? ` style="object-position:${s.at}"` : ''}></div>${fx.map(layer).join('')}</div>`;
-  }).join('') + `
-    <div class="tc-bars"><i></i><i></i></div>
+  root.innerHTML = `
     <div class="tc-who">${face ? `<span class="tc-face"><img src="${face.src}" alt=""></span>` : ''}${ic ? `<span class="tc-icon"><img src="${ic.src}" alt=""></span>` : ''}</div>
     <div class="tc-title"><b></b><small></small></div>
     <div class="tc-skip">點一下跳過</div>`;
-  // The first shot is up before it starts (a black frame otherwise), at most a moment's wait.
-  const first = root.querySelector<HTMLImageElement>('.tc-shot img')!;
-  await Promise.race([first.decode().catch(() => undefined), new Promise(r => setTimeout(r, 700))]);
+  const images = sc.shots.map((_,i) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = SHOT(key,i+1);
+    return img;
+  });
+  const decoded = images.map(img => img.decode().catch(() => undefined));
+  await Promise.race([decoded[0], new Promise(r => setTimeout(r, 700))]);
+  // No optional movie should cover the board until there is a ready frame.
+  if (!images[0]?.complete || !images[0].naturalWidth) return;
+  root.prepend(picture.surface);
   ctx.open(root, true);
+  ctx.area.classList.add('playing-film');
   const title = (big: string, small = '') => {
     const t = root.querySelector<HTMLElement>('.tc-title')!;
     t.querySelector('b')!.textContent = big; t.querySelector('small')!.textContent = small;
-    t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
+    void t.offsetWidth; t.classList.add('in');
   };
   let skipped = false;
   const skip = new Promise<void>(res => root.addEventListener('pointerup', () => { skipped = true; res(); }, { once: true }));
-  const shots = [...root.querySelectorAll<HTMLElement>('.tc-shot')];
   const play = (async () => {
-    for (let i = 0; i < shots.length && !skipped; i++) {
-      const s = sc.shots[i];
-      shots.forEach((el, j) => el.classList.toggle('on', j === i));
+    for (let i = 0; i < sc.shots.length && !skipped; i++) {
+      const s = sc.shots[i], img = images[i];
+      const duration = (s.ms ?? 1050) * k;
+      // A slow network can leave a later shot undecoded. Keep the last picture
+      // without labelling it with a different action.
+      root.querySelector('.tc-title')!.classList.remove('in');
+      if (!img.complete || !img.naturalWidth) continue;
+      picture.show(img, s, duration, i > 0);
+      root.style.setProperty('--shot-time', Math.min(duration, 1600) + 'ms');
       if (i === 0) { root.classList.add('intro'); title(who ? CHARACTERS[who.character]?.name ?? '' : '', `${name}　${sc.verb}`); }
       else { root.classList.remove('intro'); if (s.title) title(s.title[0], s.title[1]); }
       if (s.sfx !== undefined) audio.sfx(s.sfx);
-      await new Promise(res => setTimeout(res, (s.ms ?? 1050) * k));
+      await new Promise(res => setTimeout(res, duration));
     }
-    if (!skipped) { root.classList.add('out'); await new Promise(res => setTimeout(res, 260)); }
+    if (!skipped) {
+      ctx.area.classList.remove('playing-film');
+      root.classList.add('out');
+      await new Promise(res => setTimeout(res, 260));
+    }
   })();
-  await Promise.race([play, skip]);
-  ctx.close();
+  try { await Promise.race([play, skip]); }
+  finally {
+    picture.stop();
+    ctx.area.classList.remove('playing-film');
+    ctx.close();
+  }
 }
 
 fxScreens['cinema'] = (ctx, s) => toolCinema(ctx, String(s.data?.key ?? ''), s.p);

@@ -8,6 +8,7 @@
 import { ASSETS } from './assets';
 import { audio, Sfx } from './audio';
 import { groundStyle, groundStylesFor } from './ground';
+import { harborGround, harborStyle } from './coast/terrain';
 import type { ScreenContext } from './screens/registry';
 import './icbm-flight.css';
 
@@ -21,7 +22,9 @@ export async function icbmFlight(ctx: ScreenContext, d: { from?: string; city?: 
   for (let n = 1; n <= 4; n++) new Image().src = SHOT(n);
   // The target city's map in the ground style being played (its 1× preview), else the plain map.
   const mapSrc = (async () => {
-    const style = groundStyle(), mapId = d.mapId ?? 0;
+    const mapId = d.mapId ?? 0, style = groundStyle(mapId);
+    const local = style === harborStyle && harborGround(mapId);
+    if (local) return local.preview;
     if (style && (await groundStylesFor(mapId)).includes(style)) {
       try {
         const r = await fetch(`${ASSETS}/ground/${mapId}/${style}/manifest.json`);

@@ -244,7 +244,7 @@ async function drawScreen(ctx: ScreenContext, fx: Fx): Promise<void> {
         words.classList.toggle('long', t.split('\n').length > 3);
         bubble.hidden = !t; bubble.classList.remove('pl-pop'); void bubble.offsetWidth; bubble.classList.add('pl-pop');
       };
-      // Player boxes: head #15.(25 + character) and the numbers each one holds (plain text balls: the original's digit font reads 3 as 8).
+      // Use the same portrait as the ticket screen and the winner banner.
       const list = P ? s.box('ld-list', 10, 340, 420, 340) : view;
       // With more than four players (大富豪模式, docs/rules/17 §12) only the ticket holders get a box, in a tighter grid.
       const many = g.players.length > 4;
@@ -259,8 +259,9 @@ async function drawScreen(ctx: ScreenContext, fx: Fx): Promise<void> {
           : [[16, 340, 214], [16, 410, 214], [410, 340, 214], [410, 410, 214]][many ? k : i] ?? [0, 0, 0];
         const box = s.box(`ld-player${i === winner ? ' win' : ''}${tight || (P && many && hP < 60) ? ' tight' : ''}`, bx, by, bw, P ? hP : hL, '', list);
         box.style.setProperty('--c', charColor(ctx, i));
-        const head = ctx.bank.art('Panel', 15, 25 + q.character);
-        box.innerHTML = `<span class="ld-head">${head ? `<img src="${head.src}" alt="">` : face(ctx, q.character)}</span>
+        const portrait = face(ctx, q.character);
+        const fallback = !portrait && ctx.bank.art('Panel', 15, 25 + q.character);
+        box.innerHTML = `<span class="ld-head">${fallback ? `<img src="${fallback.src}" alt="">` : portrait}</span>
           ${P ? `<span class="ld-name">${esc(charName(ctx, i))}</span>` : ''}
           <span class="ld-nums${mine.length > 6 && !P ? ' two' : ''}">${mine.length
             ? mine.map(n => `<i class="ld-num" data-n="${n}">${String(n).padStart(2, '0')}</i>`).join('')

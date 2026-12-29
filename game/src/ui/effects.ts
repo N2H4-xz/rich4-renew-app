@@ -12,6 +12,7 @@ import { watch } from './watchdog';
 import { BUBBLE_BODY } from './bubble-text';
 import { uiFont } from './fonts';
 import { faceImage } from './faces';
+import { drawSpeech, reactionMark, speechLayout } from './coast/speech';
 import { ORIG_FACE } from './reactions';
 
 /** The speech cloud's body (Data #517.6). */
@@ -40,6 +41,8 @@ export interface FxHost {
   project(x: number, y: number): Pt;
   /** An actor's world position (players 0..3, NPCs 4..7, doll 8). */
   actorPos(id: number): (Pt & { visible: boolean }) | undefined;
+  godFrame?(type: number, dir: number, attached: boolean): Frame | undefined;
+  people(): Pt[];
 }
 
 /** Depth-sorted drawing (08 §4.5): key = screen y × 16 + layer. */
@@ -110,8 +113,9 @@ export class Effects {
   }
 
   /** Draws one sprite frame anchored at a screen point (08 §4.4), with optional alpha. */
-  sprite(archive: Archive, res: number, frame: number, sx: number, sy: number, alpha = 1, extra = 1) {
-    const f = this.host.bank.board(archive, res)?.[frame];
+  sprite(archive: Archive, res: number, frame: number, sx: number, sy: number, alpha = 1, extra = 1, attached = false) {
+    const god = archive === 'Data' ? this.host.godFrame?.(res - 395, frame, attached) : undefined;
+    const f = god ?? this.host.bank.board(archive, res)?.[frame];
     if (!f) return;
     this.frame(f, sx, sy, alpha, extra);
   }
@@ -220,7 +224,7 @@ export class Effects {
         const q = host.project(o.at.x, o.at.y), z = host.scale;
         const y = q.y + (o.screenOffset[1] - 10 * step) * z;
         if (step >= 24 || y < -60 * z) { e.done = true; return; }
-        add(TOP, 1, () => this.sprite('Data', o.res, (o.frame + step) & 7, q.x + o.screenOffset[0] * z, y));
+        add(TOP, 1, () => this.sprite('Data', o.res, (o.frame + step) & 7, q.x + o.screenOffset[0] * z, y, 1, 1, true));
       },
     };
     return this.add(e, `fx.rise ${o.res}`, 24 * 60 + 2000);
@@ -260,6 +264,23 @@ export class Effects {
     return this.add(e, 'fx.fireworks', FIREWORKS_MS + 2000);
   }
 
+  /** Preserve the landing clip's duration and completion/watchdog semantics
+   * while drawing the equipped figure at display refresh rate. */
+  landing(res: number, quick: boolean, paint: (progress: number, now: number) => void) {
+    const ms = (FLC_FRAMES[res] ?? 34) * flcDelay(res) / (quick ? 1.5 : 1);
+    let start = -1;
+    const e: Effect = {
+      done: false,
+      draw: (add, now) => {
+        if (start < 0) start = now;
+        const progress = Math.min(1, (now-start)/ms);
+        add(TOP, 0, () => paint(progress, now));
+        if (progress >= 1) e.done = true;
+      }
+    };
+    return this.add(e, 'fx.landing', ms+2000);
+  }
+
   // ---------------------------------------------------------------- speech cloud
 
   /**
@@ -285,22 +306,21 @@ export class Effects {
       draw: (add, now) => {
         if (now - start >= ms) { e.done = true; return; }
         add(TOP + 1, 0, () => {
-          const z = host.scale, ctx = host.ctx, p = at(), q = host.project(p.x, p.y);
+          const ctx = host.ctx, p = at(), q = host.project(p.x, p.y);
           const cw = ctx.canvas.width / (ctx.getTransform().a || 1), ch = ctx.canvas.height / (ctx.getTransform().d || 1);
-          // Cloud anchor (220, 130) is 130 px above the speaker; keep the whole cloud on the canvas.
-          let cx = q.x, cy = q.y - 130 * z;
-          cx = Math.max(130 * z, Math.min(cw - 147 * z, cx));
-          cy = Math.max((quote ? 120 : 94) * z, Math.min(ch - 110 * z, cy));
+          const {cx,cy,z,below,ratio} = speechLayout(q.x,q.y,cw,ch,host.scale,!!quote,host.people());
+          const relative = z/host.scale;
           const k = Math.min(1, (now - start) / 120), pop = 0.85 + 0.15 * (1 - (1 - k) ** 3);
           ctx.save();
           ctx.translate(cx, cy); ctx.scale(pop, pop); ctx.translate(-cx, -cy);
           ctx.globalAlpha = Math.min(1, k * 1.5, (ms - (now - start)) / 120);
-          this.sprite('Data', 517, 6, cx, cy);
-          if (quote) this.quoteStrip(ctx, quote, cx, cy, z);
+          const vertical = below ? -ratio : 1;
+          const bx = cx + (CLOUD_BODY.cx * 271 - 127) * z, by = cy + (CLOUD_BODY.cy * 199 - 92) * z * vertical;
+          drawSpeech(ctx,bx,by,z,(q.x-bx)/z,(q.y-54*host.scale-by)/(z*vertical),vertical);
+          if (quote) this.quoteStrip(ctx, quote, cx, cy, z, vertical);
           const wait = quote && now - start < lead;
           // The body's centre (the picture's anchor is at (127, 92) of 271×199), the face 40×34 at 1.35×, then a
           // gap and the words (at most 150 wide) or the icon.
-          const bx = cx + (CLOUD_BODY.cx * 271 - 127) * z, by = cy + (CLOUD_BODY.cy * 199 - 92) * z;
           // The redrawn face (faces.ts) is a little larger than the original's 40 × 34 at 1.35×.
           const hd = faceImage(character, face), faceW = (hd ? 60 : 54) * z, gap = 8 * z;
           const size = 17 * z;
@@ -316,9 +336,10 @@ export class Effects {
           if (hd) {
             const fh = Math.min(64 * z, faceW * hd.height / hd.width), fw = fh * hd.width / hd.height;
             ctx.drawImage(hd, left + (faceW - fw) / 2, by - fh / 2, fw, fh);
-          } else this.sprite('map', 27 + character, (ORIG_FACE[face] ?? 0) + 1, left + faceW / 2, by, 1, 1.35);
+            reactionMark(ctx,face,left + faceW*.84,by-19*z,z);
+          } else this.sprite('map', 27 + character, (ORIG_FACE[face] ?? 0) + 1, left + faceW / 2, by, ctx.globalAlpha, 1.35*relative);
           if (wait) { /* the quotation first */ }
-          else if (icon) { if (ic) this.frame(ic, left + faceW + gap + w / 2 - (ic.w / 2 - ic.ax) * ic.scale * 1.4 * z, by - (ic.h / 2 - ic.ay) * ic.scale * 1.4 * z, 1, 1.4); }
+          else if (icon) { if (ic) this.frame(ic, left + faceW + gap + w / 2 - (ic.w / 2 - ic.ax) * ic.scale * 1.4 * z, by - (ic.h / 2 - ic.ay) * ic.scale * 1.4 * z, ctx.globalAlpha, 1.4*relative); }
           else if (lines) {
             ctx.fillStyle = '#101010';
             ctx.textBaseline = 'middle';
@@ -344,8 +365,9 @@ export class Effects {
   private talking = 0;
 
   /** The quotation strip (docs/rules/24 §7.1): a small red book, 「毛主席教導我們：」 and the quotation, over the cloud. */
-  private quoteStrip(ctx: CanvasRenderingContext2D, quote: string, cx: number, cy: number, z: number) {
-    const w = 262 * z, h = 22 * z, x = cx - 124 * z, y = cy - 92 * z - h - 2 * z, fs = 10.5 * z;
+  private quoteStrip(ctx: CanvasRenderingContext2D, quote: string, cx: number, cy: number, z: number, vertical: number) {
+    const w = 262 * z, h = 22 * z, x = cx - 124 * z, fs = 10.5 * z;
+    const y = cy - 94 * vertical * z - (vertical > 0 ? h : 0);
     ctx.save();
     ctx.fillStyle = 'rgba(178, 18, 26, .94)';
     ctx.strokeStyle = '#ffe58a'; ctx.lineWidth = Math.max(1, 1.2 * z);

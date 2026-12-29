@@ -99,7 +99,7 @@ describe.skipIf(!haveMaps)('地獄 rules (the user 2026-11-16)', () => {
     for (const g of [hellGame(4, 2), hellGame(4, 3, '1.2.2')]) {
       expect(g.hellRules()).toBe(false);
       expect(g.tools.shopStock[7]).toBe(10 - 4);
-      expect(g.cards.remaining[0]).toBe(2); // 均富卡: the remake's 2
+      expect(g.cards.remaining[0]).toBe(g.settings.level === '1.2.2' ? 2 : 1);
       const p = g.players[0];
       expect(g.tools.sellTool(p, 9)).toBeGreaterThan(0);
     }

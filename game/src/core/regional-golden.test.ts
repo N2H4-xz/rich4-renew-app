@@ -128,6 +128,13 @@ const CAP: Record<number, string> = {
 };
 /** CAP with 除夕 by the game's own table (compat 'lunar-table', 1.4.0): only 武俠's run has one — 2027's a day earlier than this machine's ICU has it. */
 const LUNAR: Record<number, string> = { ...CAP, 5: '906a3a4a94a0d513' };
+/** A single 均富卡 changes the draw weights from the very first deal. */
+const SINGLE_WEALTH: Record<number, string> = {
+  0: '4ca402c494b4f524', 1: '8567fb1fedd57b21', 2: 'f6f6d2271d04a898', 3: '178f8b207469277f',
+  4: 'd4ee74bb7743be4e', 5: 'e0b8550ece208ec0', 6: '75780719be2db4d6', 7: '1e1af8b65796d2f3',
+  100: 'a8f7f70bc6e53714', 101: '58990334e7f9d7a2', 102: '1372ea636afa0711',
+  103: '4ed83199b60eaaa1', 104: '5ffc92c0c52108db',
+};
 /** NOW with a company's 保留股份 on the market (compat 'open-shares', 2026-11-25). */
 const OPEN: Record<number, string> = {
   0: '16f7db74a17819ae',
@@ -246,13 +253,16 @@ describe.skipIf(!have)('normal mode is unchanged by 大富豪模式 local events
   // before them; NOW holds the runs with them, as the game plays now.)
   beforeAll(() => { HOLIDAY_GIFT.on = false; STOCK_TAX_INDEX.on = true; REMAKE_FRAME_CHAIN.on = false; REMAKE_HOTEL_BLAST.on = false; });
   afterAll(() => { HOLIDAY_GIFT.on = true; STOCK_TAX_INDEX.on = false; REMAKE_FRAME_CHAIN.on = true; REMAKE_HOTEL_BLAST.on = true; });
-  it('as the game plays now (CAP with 除夕 by the table, 1.4.0) every map plays as LUNAR', () => {
-    HOLIDAY_GIFT.on = true; STOCK_TAX_INDEX.on = false; goldenLevel = undefined; REMAKE_FRAME_CHAIN.on = true; REMAKE_HOTEL_BLAST.on = true;
+  it.each([
+    ['SINGLE_WEALTH', undefined, SINGLE_WEALTH],
+    ['LUNAR', '1.4.2', LUNAR],
+  ] as const)('every map plays as %s', (name, level, expected) => {
+    HOLIDAY_GIFT.on = true; STOCK_TAX_INDEX.on = false; goldenLevel = level; REMAKE_FRAME_CHAIN.on = true; REMAKE_HOTEL_BLAST.on = true;
     try {
       const got: Record<number, string> = {};
       for (const id of MAPS) got[id] = goldenRun(id, 200);
-      if (process.env.RICH4_PRINT_GOLDEN) console.log('LUNAR', JSON.stringify(got));
-      expect(got).toEqual(LUNAR);
+      if (process.env.RICH4_PRINT_GOLDEN) console.log(name, JSON.stringify(got));
+      expect(got).toEqual(expected);
     } finally { HOLIDAY_GIFT.on = false; STOCK_TAX_INDEX.on = true; goldenLevel = '1.2.2'; REMAKE_FRAME_CHAIN.on = false; REMAKE_HOTEL_BLAST.on = false; }
   }, 120_000);
   it('at 1.3.3 (OPEN with a company tile selling at most 2,000 shares, 1.3.1; 除夕 by the device\'s calendar) every map plays as CAP', () => {

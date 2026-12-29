@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='8' fill='%23fff5ce' stroke='%23215281' stroke-width='2'/%3E%3Cg fill='%23da513a'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='10' r='3'/%3E%3Ccircle cx='10' cy='22' r='3'/%3E%3Ccircle cx='22' cy='22' r='3'/%3E%3C/g%3E%3C/svg%3E" />
+<title>港湾棋盘 · 动作图鉴</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="badge" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none">
+      <path d="M8 14Q9 5 19 5H47Q58 5 58 16V45Q58 58 46 58H19Q8 58 8 47Z" fill="#df9f53" stroke="#6e3c29" stroke-width="4"/>
+      <rect x="8" y="4" width="50" height="47" rx="11" fill="ivory" stroke="#9b623c" stroke-width="3"/>
+      <g fill="#e93b33"><circle cx="21" cy="17" r="5.2"/><circle cx="45" cy="17" r="5.2"/><circle cx="45" cy="38" r="5.2"/><circle cx="21" cy="38" r="5.2"/></g>
+    </svg></span>
+    <h1>港湾棋盘<span>动作图鉴</span></h1>
+    <div class="spark" aria-hidden="true">✦</div>
+    <div class="guide"><kbd>←</kbd><kbd>→</kbd> 逐帧　<kbd>空格</kbd> 播放</div>
+  </header>
+  <div class="book">
+    <section class="film" aria-label="动作预览">
+      <div class="switches" id="action" role="group" aria-label="动作"></div>
+      <div class="screen">
+        <canvas width="1280" height="800" aria-label="棋盘动画" id="stage"></canvas>
+        <div class="stamp" id="label"></div>
+        <div id="option" role="group" aria-label="动作选项"></div>
+        <button id="left" class="angle" aria-label="向左转" title="向左转 45°">‹</button>
+        <button id="right" class="angle" aria-label="向右转" title="向右转 45°">›</button>
+        <div role="status" hidden id="notice"></div>
+      </div>
+      <div class="playback">
+        <div class="timeline">
+          <input type="range" min="0" value="0" max="300" id="seek" aria-label="播放进度">
+          <output for="seek" id="time"></output>
+        </div>
+        <div class="transport">
+          <button id="back" title="上一帧" aria-label="上一帧"><svg viewBox="0 0 24 24"><path d="M4 4h3v16H4zm16 0v16L8 12Z"/></svg></button>
+          <button id="toggle" aria-label="暂停"><svg viewBox="0 0 24 24"><path id="play-icon" d="M5 4h5v16H5zm9 0h5v16h-5Z"/></svg></button>
+          <button id="next" title="下一帧" aria-label="下一帧"><svg viewBox="0 0 24 24"><path d="M20 4h-3v16h3zM4 4v16l12-8Z"/></svg></button>
+          <div class="rates" role="group" aria-label="播放速度" id="rate"></div>
+        </div>
+      </div>
+    </section>
+    <section class="crew" aria-label="棋子">
+      <h2>选择角色</h2>
+      <div id="cast" role="group" aria-label="角色"></div>
+    </section>
+  </div>
+  <section class="coasts">
+    <h2>地图原画</h2>
+    <div id="maps"></div>
+  </section>
+</main>
+<dialog id="atlas" aria-labelledby="mapname">
+  <header><h2 id="mapname"></h2><a id="original" target="_blank" rel="noopener">打开原图 ↗</a><button id="close" aria-label="关闭">×</button></header>
+  <img id="landscape" alt="">
+</dialog>
+<script>/*ALBUM*/</script>
+</body>
+</html>

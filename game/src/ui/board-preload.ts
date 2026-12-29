@@ -68,7 +68,7 @@ export async function preloadBoard(view: BoardView, o: PreloadOptions = {}): Pro
   const clips = clipIds.length ? preloadClips(view.bank, clipIds).then(() => { got.clips = 1; report(); }) : Promise.resolve().then(() => { got.clips = 1; });
 
   report();
-  await Promise.race([Promise.all([sprites, pictures, clips]), (async () => { while (!late()) await later(100); })()]);
+  await Promise.race([Promise.all([sprites, pictures, clips, view.miniaturesReady()]), (async () => { while (!late()) await later(100); })()]);
   if (!alive()) return;
 
   // The ground: the board's upkeep asks for the tiles of the view and the cache's ring every frame; a margin is

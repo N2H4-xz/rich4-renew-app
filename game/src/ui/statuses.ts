@@ -19,6 +19,9 @@ import { shopNameFor } from '../core/modules/kb-data';
 import { ShengshiSeaRules } from '../core/shengshi';
 import { SS_SHIP_FROM, ShengshiRules } from '../core/shengshi-voyage';
 
+/** Bit 6 distinguishes abduction from travel, including the last turn. */
+export const awayReason = (vanish: number) => (vanish & 0x40) !== 0 ? '被外星人帶走' : '出國觀光中';
+
 export interface TimedStatus {
   /** Stable id (the strip keeps its place in the rotation by it). */
   key: string;
@@ -90,8 +93,7 @@ export function timedStatuses(g: Game, memo: StatusMemo = new StatusMemo()): Tim
     if (p.hospital && p.leaving !== 'hospital') one('hospital', '住院', counter(k('hospital'), p.hospital, started));
     if (p.hotel) one('hotel', (g.rules?.stayLabel?.(g, p) ?? '住宿').replace(/中$/, ''), counter(k('hotel'), p.hotel, started, true));
     if (p.vanish) {
-      const alien = (p.vanish & 0x40) !== 0;
-      const label = (g.rules?.vanishLabel?.(g, p) ?? (alien ? '被外星人帶走' : '出國觀光')).replace(/中$/, '');
+      const label = (g.rules?.vanishLabel?.(g, p) ?? awayReason(p.vanish)).replace(/中$/, '');
       // low 6 bits the days, bit 7 back at the next turn (core/game.ts turnStart)
       const v = p.vanish & 0x80 ? 0x80 : p.vanish & 0x3f;
       one('vanish', label, counter(k('vanish'), v, started));

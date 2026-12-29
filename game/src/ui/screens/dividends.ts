@@ -11,6 +11,7 @@ import { fxScreens } from './registry';
 import { charColor, face } from './place-scene';
 import { audio } from '../audio';
 import { shrinkText } from '../text';
+import { companyLabel } from '../coast/stock-copy';
 import './dividends.css';
 
 type Row = { company: string; profit: number; each: number[] };
@@ -47,7 +48,7 @@ fxScreens['dividends'] = (ctx, fx) => {
       <div class="dv-ribbon"><span>上市公司分紅</span></div>
       <table>
         <thead><tr><th class="dv-corner"><span>人名</span><span>公司</span></th>${head}<th class="dv-profit-h">本月盈餘</th></tr></thead>
-        <tbody>${rows.map(r => `<tr><th class="dv-co">${esc(r.company)}</th>${who.map(p => num(r.each[p.id] ?? 0)).join('')}${num(r.profit, 'dv-profit')}</tr>`).join('')}</tbody>
+        <tbody>${rows.map(r => `<tr><th class="dv-co">${esc(companyLabel(g.board.mapId, r.company))}</th>${who.map(p => num(r.each[p.id] ?? 0)).join('')}${num(r.profit, 'dv-profit')}</tr>`).join('')}</tbody>
         <tfoot><tr><th class="dv-sum">紅　利</th>${who.map(p => `<td class="dv-total${(pay[p.id] ?? 0) < 0 ? ' dv-neg' : ''}" data-v="${pay[p.id] ?? 0}">0</td>`).join('')}<td class="dv-coin"></td></tr></tfoot>
       </table></div>
       <div class="dv-tap">點一下關閉</div>`;

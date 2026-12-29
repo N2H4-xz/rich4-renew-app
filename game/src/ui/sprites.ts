@@ -5,6 +5,7 @@
 import { ASSETS, origExt, setOrigExt } from './assets';
 import { decodeCropped, decodeImage, picSize, releasePic } from './decode';
 import { memTier } from './mem-tier';
+import { figurine } from './coast/figures';
 
 export type Archive = 'Data' | 'map' | 'Panel' | 'jump';
 
@@ -76,6 +77,14 @@ export class SpriteBank {
 
   private key(archive: Archive, id: number) { return `${archive}/${String(id).padStart(4, '0')}`; }
 
+  /** Read the timing of a replaced board animation without fetching its pixels.
+   * The order of preference matches load(). */
+  frameCount(archive: Archive, id: number) {
+    const key = this.key(archive, id);
+    const orig = this.orig.get(key);
+    return this.hd.get(key)?.frames?.length || orig?.frames?.length || orig?.frame_count || 0;
+  }
+
   /**
    * A map's own sprites (its landscapes beyond the original archives), 4× frames under `ASSETS/maps/<dir>/`.
    * They stay registered for later games; a key already known keeps the original.
@@ -101,6 +110,8 @@ export class SpriteBank {
     // A map's own look of the place screens (激情歲月, docs/rules/24 §11.3): the same size and anchor, another picture.
     const own = this.artOverrides?.get(`${archive}/${id}/${frame}`);
     if (own) return own;
+    const face = archive === 'Data' && id === 2 && figurine('portrait', frame);
+    if (face) return { src: face, w: 72, h: 72, ax: 0, ay: 0, hd: true };
     const key = this.key(archive, id);
     // Whole pictures (RAW16: card art, holiday photos) have one image and no frames.
     const hdEntry = this.hd.get(key), origEntry = this.orig.get(key);

@@ -501,7 +501,7 @@ export async function pickSlot(parent: HTMLElement, mode: 'save' | 'load', mapNa
       inAuto = true;
       audio.ui('yes');
       const all = autos.get(i) ?? [];
-      list.replaceChildren(Object.assign(document.createElement('div'), { className: 'slot-note', textContent: `自動存檔：最近 ${all.length} 回合（點一個讀取）` }),
+      list.replaceChildren(Object.assign(document.createElement('div'), { className: 'slot-note', textContent: `${i === TYCOON_AUTO_SLOT ? '大富豪' : ''}自動存檔 · 最近 ${all.length} 回合（點一個讀取）` }),
         ...all.map(({ id, save }, k) => button(filled(save, `<span class="slot-badge auto">${k === 0 ? '最新' : `-${k}`}</span>`), false, () => done(id), save, id)));
       cancel.textContent = '返回';
     };
@@ -513,7 +513,11 @@ export async function pickSlot(parent: HTMLElement, mode: 'save' | 'load', mapNa
         if (mode === 'save' && isAuto(i)) continue;   // automatic slots are not written by hand
         const ring = autos.get(i);
         const s = ring ? ring[0]?.save : saves[i];
-        const badge = `<span class="slot-badge${isAuto(i) ? ' auto' : ''}">${isAuto(i) ? 'AUTO' : i}</span>`;
+        // The two modes have separate histories. An unused history has no
+        // selectable turns and used to look like an extra, empty AUTO slot.
+        if (ring && !s) continue;
+        const badgeText = i === TYCOON_AUTO_SLOT ? '大富豪' : i === AUTO_SLOT ? '自動' : i;
+        const badge = `<span class="slot-badge${isAuto(i) ? ' auto' : ''}">${badgeText}</span>`;
         const more = ring && ring.length > 1 ? `<span class="slot-more">${ring.length} 回合 ▸</span>` : '';
         const html = s ? filled(s, badge).replace('<span class="slot-when">', `<span class="slot-when">${more}`) : `${badge}<span class="slot-empty">${mode === 'save' ? '空白檔位 · 點這裡存檔' : '（空）'}</span>`;
         list.append(button(html, !s, () => (ring && ring.length > 1 ? showAuto(i) : done(ring?.[0]?.id ?? i)), s, ring?.[0]?.id ?? i));

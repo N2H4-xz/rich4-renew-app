@@ -60,7 +60,8 @@ function gift(lines: string[]) {
 function show(id: number, text: string) {
   const el = document.createElement('div');
   el.className = 'sys-notice';
-  el.innerHTML = `<button class="sys-notice-x" aria-label="關閉">×</button><b>系統公告</b><p>${esc(text)}</p>`;
+  el.innerHTML = `<button class="sys-notice-x" aria-label="關閉">×</button>
+    <details><summary><b>系統公告</b><span>${esc(text.split('\n')[0])}</span></summary><p>${esc(text)}</p></details>`;
   el.querySelector<HTMLElement>('.sys-notice-x')!.onclick = e => {
     e.stopPropagation();
     try { localStorage.setItem(SEEN_KEY, String(id)); } catch { /* shown again next time */ }

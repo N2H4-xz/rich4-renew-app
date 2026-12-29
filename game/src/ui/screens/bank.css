@@ -54,6 +54,19 @@
 .bk-atm-body { left: 0; top: 0; }
 .bk-pad-black { position: absolute; background: #05060f; border-radius: 9px; box-shadow: inset 0 0 0 1px #2c2f3a; }
 .bk-rivet { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #e8e8f0; }
+.bk-readout { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+:root.pad-on :is(.bk-atm-ov, .bk-counter-ov) :focus-visible { outline: none; }
+:root:not(.pad-on) :is(.bk-atm-ov, .bk-counter-ov) button:focus-visible {
+  outline: 2px solid #fff6ac; outline-offset: 2px; box-shadow: 0 0 0 5px #173f84; z-index: 2;
+}
+/* The scale and the digits are just outside the slider hit box. */
+:is(.bk-bar, .bk-np-slider):focus { outline: none; }
+:is(.bk-bar, .bk-np-slider):focus-visible::after,
+:root.pad-on :is(.bk-bar, .bk-np-slider):focus::after {
+  content: ''; position: absolute; inset: var(--bk-ring-inset, 2px 1px); pointer-events: none;
+  border: 1.5px solid #fff6ac; border-radius: 3px; box-shadow: 0 0 0 1px #173f84;
+}
+.bk-bar.hd { --bk-ring-inset: 4px 2px; }
 .bk-key img { position: absolute; }
 .bk-key.num img, .bk-key.max img, .bk-key.enter img { filter: brightness(1.08); }
 .bk-key.num:active img, .bk-key.max:active img, .bk-key.enter:active img, .bk-key.down img { filter: brightness(.82); transform: translate(1px, 1px); }
@@ -195,6 +208,11 @@
 .bk-np-x::before, .bk-np-x::after { content: ''; position: absolute; left: 50%; top: 50%; width: 11px; height: 3px; margin: -1.5px 0 0 -5.5px;
   border-radius: 2px; background: #fff; box-shadow: 0 1px 0 rgba(110, 20, 22, .6); transform: rotate(45deg); }
 .bk-np-x::after { transform: rotate(-45deg); }
+:root.pad-on .bk-counter-ov .bk-np-x:focus,
+:root:not(.pad-on) .bk-counter-ov .bk-np-x:focus-visible {
+  outline: 2px solid #fff6ac; outline-offset: -2px;
+  box-shadow: 0 0 0 1px #173f84, inset 0 0 0 2.5px #773025;
+}
 .bk-np-x:active { transform: translateY(1.5px); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .85), inset 0 -2px 2px rgba(90, 0, 0, .35), 0 .5px 0 #6e1416, 0 1px 2px rgba(0, 0, 0, .45); }
 
 /* counter layout: landscape 868×480 (card column + hall), portrait 640×944 (hall over card + pad) */
@@ -203,7 +221,7 @@
 .bk-counter-scene .bk-title { left: 30px; top: 0; }
 .bk-counter-scene .bk-card { left: 6px; top: 48px; }
 .bk-counter-scene .bk-tags { left: 0; top: 340px; width: 212px; }
-.bk-counter-scene .bk-dock { --k: 1.62; left: 652px; top: 30px; width: 212px; grid-template-columns: 1fr; justify-items: center; gap: 6px; }
+.bk-counter-scene .bk-dock { --k: 1.56; left: 645px; top: 30px; width: 212px; grid-template-columns: 1fr; justify-items: center; gap: 13px; }
 .bk-dock-quick { display: none; }
 .bk-counter-scene.padding .bk-dock-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; animation: bk-dock-in .22s cubic-bezier(.3, 1.4, .5, 1); }
 .bk-counter-scene .bk-dock-quick { left: 6px; top: 344px; width: 200px; }
@@ -217,7 +235,11 @@
 .bk-counter-scene.tall .bk-card { left: 0; top: 54px; transform: scale(1.5); transform-origin: 0 0; }
 .bk-counter-scene.tall .bk-tags { left: 316px; top: 54px; width: 324px; gap: 12px; }
 .bk-counter-scene.tall .bk-tag { font-size: 24px; padding: 10px 16px; border-radius: 18px; }
-.bk-counter-scene.tall .bk-dock { --k: 2.55; left: 312px; top: 494px; width: 328px; justify-items: center; gap: 10px; }
+.bk-counter-scene.tall .bk-dock { --k: 2.32; left: 307px; top: 494px; width: 328px; justify-items: center; gap: 24px; }
 .bk-counter-scene.tall .bk-dock .bk-dock-head { font-size: 22px; }
 .bk-counter-scene.tall .bk-dock-quick { left: 0; top: 1034px; width: 640px; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .bk-counter-scene.tall .bk-dock-quick .chip { font-size: 26px; padding: 10px 6px; }
+/* On the portrait keypad the bottom corners are both amount buttons. */
+:root:has(.bk-counter-scene.tall.padding) .pad-hint {
+  bottom: auto; top: max(5px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+}

@@ -20,7 +20,9 @@ import type { LobbyStats, RoomInfo } from './party-net';
  * sends no version and checks nothing (as v0.7.3 did). Null: that old phone.
  */
 export function partyVersion(): string | null {
-  const real = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0';
+  const app = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0';
+  // Local rules revision. Keep the install/update version separate from the room handshake.
+  const real = app === '1.4.2' ? '1.4.2.1' : app;
   if (!import.meta.env?.DEV || typeof location === 'undefined') return real;
   let fake = '';
   try { fake = new URLSearchParams(location.search).get('partyver') ?? localStorage.getItem('rich4.partyver') ?? ''; } catch { /* none */ }

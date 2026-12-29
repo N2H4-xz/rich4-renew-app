@@ -14,6 +14,7 @@ import type { Game } from '../core/game';
 import { worldSize } from '../core/board';
 import type { BoardView } from './board-view';
 import type { SpriteBank } from './sprites';
+import { mapPins, mapTarget, PIN_RADIUS, type Pin } from './coast/map-pins';
 
 const SIZE = 200;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -21,7 +22,9 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 export class Minimap {
   readonly el: HTMLElement;
   private canvas: HTMLCanvasElement;
+  private pins: ReturnType<typeof mapPins> = [];
   private looking: { x: number; y: number } | null = null;
+  onLook?: () => void;
   private heads: HTMLImageElement[] = [];
   /** Canvas pixels per map pixel at 1 dpr (raised for the large map). */
   res = 2;
@@ -81,13 +84,15 @@ export class Minimap {
     this.canvas.addEventListener('click', e => {
       const r = this.canvas.getBoundingClientRect();
       const MAP = worldSize(game.board);
-      const x = Math.max(220, Math.min(MAP - 220, (e.clientX - r.left) / r.width * MAP));
-      const y = Math.max(220, Math.min(MAP - 220, (e.clientY - r.top) / r.height * MAP));
-      const near = this.looking && Math.hypot(this.looking.x - x, this.looking.y - y) < 120;
-      // Looking elsewhere only while the map may move (a human deciding, 09 §1.4); otherwise the view stays on the actor.
-      if (near) { this.looking = null; view.followActor(game.current); }
+      const point = mapTarget(this.pins, (e.clientX-r.left)/r.width*SIZE, (e.clientY-r.top)/r.height*SIZE);
+      // The board clamps the camera at the current zoom. A fixed inset can hide edge players when zoomed in.
+      const x = point.x / SIZE * MAP, y = point.y / SIZE * MAP;
+      const near = this.looking && Math.hypot(this.looking.x - x, this.looking.y - y) < 1;
+      if (!view.canInspect) return;
+      if (near) { this.looking = null; view.padRecentre(); }
       else if (view.lookAt(x, y)) this.looking = { x, y };
       this.update();
+      this.onLook?.();
     });
   }
 
@@ -130,13 +135,37 @@ export class Minimap {
     for (const f of b.facilities) if (f.heldBy || f.owner) mark(f.id + 4000, f.x, f.y, f.heldBy || f.owner, true);
     for (const c of b.companies) if (c.controller) mark(c.id + 6000, c.x, c.y, c.controller, true);
     this.view.seaFog?.drawMini(ctx, K);
-    // Players' heads.
+    // Distinguish nearby players, without moving their actual map targets.
+    const pins: Pin[] = [];
     for (const p of g.players) {
       if (!p.placed || p.bankrupt || g.offRoad(p)) continue;
       const n = g.node(p.node);
       if (!n) continue; // 大富豪模式: still on another city's square (summoned, arriving)
       if (!shade(p.node)) continue;
-      const cx = n.x * K, cy = n.y * K, r = 7;
+      pins.push({id:p.id, x:n.x*K, y:n.y*K});
+    }
+    this.pins = mapPins(pins, g.current);
+    for (const {id,x,y,cx,cy} of this.pins) {
+      if (cx === x && cy === y) continue;
+      const p = g.players[id];
+      shade(p.node);
+      ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(cx,cy);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.strokeStyle = hex(CHARACTERS[p.character].color); ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 1.5, 0, Math.PI*2); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const cur = this.pins.find(p => p.id === g.current);
+    if (cur) {
+      // Paint the frame below portraits so it cannot cut through another face.
+      ctx.strokeStyle = '#17385a'; ctx.lineWidth = 2.5;
+      ctx.strokeRect(cur.cx-15, cur.cy-15, 30, 30);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4;
+      ctx.strokeRect(cur.cx-15, cur.cy-15, 30, 30);
+    }
+    for (const {id,cx,cy} of this.pins) {
+      const p = g.players[id], r = PIN_RADIUS;
+      shade(p.node);
       ctx.save();
       ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
       ctx.fillStyle = hex(CHARACTERS[p.character].color); ctx.fill();
@@ -148,14 +177,7 @@ export class Minimap {
       ctx.strokeStyle = hex(CHARACTERS[p.character].color); ctx.lineWidth = 1.6; ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    // The current actor: a white 30×30 frame; the spot being looked at: red.
-    const cur = g.isPlayerId(g.current) ? g.players[g.current] : null;
-    const curNode = cur?.placed ? g.node(cur.node) : undefined;
-    if (curNode) {
-      const n = curNode;
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2;
-      ctx.strokeRect(n.x * K - 15, n.y * K - 15, 30, 30);
-    }
+    // The spot being looked at: red.
     if (this.looking) {
       ctx.strokeStyle = '#ff2020'; ctx.lineWidth = 1.2;
       ctx.strokeRect(this.looking.x * K - 15, this.looking.y * K - 15, 30, 30);

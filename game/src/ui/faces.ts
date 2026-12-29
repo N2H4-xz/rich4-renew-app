@@ -1,21 +1,21 @@
 /**
- * The speech cloud's redrawn expression faces (docs/rules/15 §6): maps/remake/faces/<character>-<expression>.webp,
- * 256 px on the long side, eight expressions per character (reactions.ts `Expr`; tools/tycoon-art/face_art.py).
- * Loaded ahead for the players in the game; until one is there the cloud draws the original's face.
+ * The cloud shares the sidebar portrait. Reactions are drawn as separate
+ * marks, so switching expression never switches clothes or hairstyle.
  */
 import { ASSETS } from './assets';
+import { figurine } from './coast/figures';
 
 const FACES = 8;
 const cache = new Map<string, HTMLImageElement | null>();
 
 function load(character: number, expr: number): HTMLImageElement | null {
-  const key = `${character}-${expr}`;
+  const key = figurine('portrait', character) ?? `${ASSETS}/maps/remake/faces/${character}-${expr}.webp`;
   if (cache.has(key)) return cache.get(key)!;
   const img = new Image();
   img.decoding = 'async';
   cache.set(key, null);
   img.onload = () => { img.decode().then(() => cache.set(key, img), () => cache.set(key, img)); };
-  img.src = `${ASSETS}/maps/remake/faces/${key}.webp`;
+  img.src = key;
   return null;
 }
 

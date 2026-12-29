@@ -315,9 +315,16 @@ class AudioEngine {
       const ctx = this.ctx;
       b = !ctx ? Promise.resolve(null) : fetch(this.url(kind, id))
         // Capacitor's iOS asset handler answers local audio files with status 0 (the body is there): accept it.
-        .then(r => (r.ok || r.status === 0 ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-        .then(data => new Promise<AudioBuffer>((ok, no) => ctx.decodeAudioData(data, ok, no)))
-        .then(buf => { if (this.buffers.has(key)) this.decoded.set(key, buf); return buf; })
+        .then(r => {
+          // A static host can answer a missing optional track with its HTML fallback and 200.
+          if ((!r.ok && r.status !== 0) || r.headers.get('content-type')?.includes('text/html')) return null;
+          return r.arrayBuffer();
+        })
+        .then(data => data && new Promise<AudioBuffer>((ok, no) => {
+          // Some WebViews only support callbacks. New browsers also reject a returned promise.
+          ctx.decodeAudioData(data, ok, no)?.catch(no);
+        }))
+        .then(buf => { if (buf && this.buffers.has(key)) this.decoded.set(key, buf); return buf; })
         .catch(() => null);
       if (ctx) this.buffers.set(key, b);
       // Voices are many and short-lived: keep at most the last few.

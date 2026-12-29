@@ -1,0 +1,196 @@
+/* Three compositions keep the skyline visible next to the controls, including on foldables. */
+#app:empty, #app > .loading:not(.error) {
+  background: #1fbeed url('./art/wordmark.png') center 40% / min(65vw,440px) auto no-repeat;
+}
+#app > .loading:not(.error) { align-content: end; padding: 10vh 0; text-shadow: 0 2px 4px #126394; }
+.title.harbor {
+  --unit: min(1vw,1.68vh,23px);
+  --edge: max(14px,2.65vmin);
+  background: #16b9e6 url('./art/harbor.png') center center / cover no-repeat;
+  isolation: isolate; color: #102e62; font-size: var(--unit);
+}
+.harbor button, .harbor footer { font-weight: 800; -webkit-tap-highlight-color: transparent; }
+.harbor button { transition: transform .16s cubic-bezier(.22,.8,.24,1.4), filter .2s; }
+.harbor button svg { display: block; }
+.harbor button:focus-visible, .ng button:focus-visible, .game button:focus-visible, .sys-notice button:focus-visible {
+  outline: 3px solid white; outline-offset: 3px; box-shadow: 0 0 0 8px #1167c6;
+}
+.harbor-sky { pointer-events: none; position: absolute; inset: 0; overflow: hidden; }
+.harbor-sky i, .harbor-choices h1::after {
+  display: block; position: absolute; width: 2.25em; height: 2.7em; background: #fff;
+  clip-path: polygon(50% 0,61% 38%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 38%);
+  animation: harbor-glint 4.8s ease-in-out infinite; opacity: 0;
+}
+.harbor-sky i:nth-child(odd) { font-size: .6em; animation-duration: 6.1s; }
+.harbor-choices { position: absolute; left: max(3vw,env(safe-area-inset-left)); width: 46em;
+  top: 49%; transform: translateY(-50%); display: grid; justify-items: center; gap: 1.45em; }
+.harbor-choices h1 { font-size: inherit; position: relative; margin: 0; width: 100%; animation: harbor-hello .62s cubic-bezier(.19,.91,.27,1.24) both; }
+.harbor-choices h1::after { content: ""; top: 13%; right: 8%; font-size: 1.28em; animation-delay: .55s; }
+.harbor-choices h1 img { display: block; width: 100%; filter: drop-shadow(0 .55em .38em #06468950); }
+.harbor .title-buttons {
+  position: static; display: grid; width: 29.5em; justify-content: stretch; padding: 0;
+  grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1.65em 1em;
+}
+.harbor .sail {
+  --rim: #e8ffff; --edge-color: #347dbc; --glow: #c8ecff;
+  --color: linear-gradient(#fff 0%, #f8ffff 48%, #d6f2ff 100%);
+  color: #123d78; font-size: inherit;
+  height: 4.75em; width: 100%; padding: 0 .35em; margin: 0;
+  display: flex; align-items: center; justify-content: center; gap: .28em;
+  border-radius: 1.65em; position: relative;
+  background: var(--color); border: .22em solid var(--rim);
+  box-shadow: inset 0 -.34em 0 var(--glow), inset 0 .2em 0 #ffffff75,
+    0 .34em 0 var(--edge-color), 0 .48em 0 #163e73, 0 .75em .62em #0b49725e;
+  animation: harbor-arrive .44s .28s cubic-bezier(.2,.85,.2,1.24) backwards;
+}
+.harbor .sail strong { font-size: 1.8em; white-space: nowrap; line-height: 1; font-weight: 900; text-shadow: 0 .07em #fff;
+  -webkit-text-stroke: .032em currentColor; }
+.harbor .sail i { display: block; width: 3.22em; flex: none; height: 3.22em; transform: rotate(-7deg); }
+.harbor .sail.start,.harbor .sail.party { grid-column: 1/-1; height: 6em; border-radius: 2.4em; border-width: .28em; }
+.harbor .sail.start {
+  --color: linear-gradient(#fff695, #ffdf42 37%, #ffc122 66%, #ffaa21);
+  --rim:#fffbdc; --edge-color:#df6110; --glow:#ff9621; color:#843307;
+  animation-delay: .13s;
+}
+.harbor .sail.party {
+  --color:linear-gradient(#54dcff,#23a8fa 46%,#1284ed 68%,#2670e7);
+  --edge-color:#2245ac; --glow:#2463d6; color: white; animation-delay: .21s;
+}
+.harbor .sail:is(.start,.party) strong { font-size: 2.68em; letter-spacing: .08em; padding-left: .5em; text-shadow: 0 .08em #fff4af; }
+.harbor .sail.party strong { text-shadow: 0 .09em #0c4ea9; }
+.harbor .sail:is(.start,.party) i { position: absolute; left: 1.12em; width: 5.5em; height: 5.5em; top: -.24em;
+  filter: drop-shadow(0 .18em .09em #0e438737); }
+.harbor .sail em { width: 1.12em; height: 1.12em; border-right: .46em solid; border-top: .46em solid;
+  position: absolute; right: 2.34em; transform: rotate(45deg); border-radius: .2em; }
+.harbor .sail.start em { color: #c95c10; }
+.harbor .sail:is(.start,.party)::before { content: ""; position: absolute; inset: .12em .6em auto; height: 41%;
+  border-radius: 3em 3em 35% 35%; background: linear-gradient(#fff6,#fff0); pointer-events: none; }
+.harbor .sail.start::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(112deg,transparent 42%,#fff8 46%,#fff3 49%,transparent 54%) 120% 0 / 350% 100%;
+  animation: coast-shine 5.5s 1.8s ease-in-out infinite; }
+.harbor .sail .party-live { display: flex; flex-direction: row; align-items: center; justify-content: center;
+  gap: .35em; position: absolute; right: -.8em; left: auto; bottom: auto; top: -1.02em; transform: none;
+  margin: 0; padding: 0; border: none; background: none; box-shadow: none; max-width: 100%; }
+.harbor .party-live[hidden] { display: none; }
+.harbor .party-live b { display: flex; align-items: center; gap: .35em; color: #fff; background: #114477;
+  border: .14em solid #fff; border-radius: 1em; padding: .23em .65em; font-size: max(10px,1.04em);
+  line-height: 1.15; font-weight: 600; box-shadow: 0 2px 3px #093f7d38; overflow: hidden; white-space: nowrap; }
+.harbor .party-live b::before { content: ''; width: .6em; height: .6em; background: #60ffb1; border-radius: 50%; flex: none; }
+.harbor-more,.harbor-log { position: absolute; top: max(var(--edge),env(safe-area-inset-top)); }
+.harbor-more { display: flex; right: max(var(--edge),env(safe-area-inset-right)); gap: 1.17em; font-size: max(9px,1em); }
+.harbor-short { display: grid; justify-items: center; background: transparent; padding: 0; color: #11396e; }
+.harbor-short i { border-radius: 50%; display: block; width: 4.75em; height: 4.75em; padding: .23em;
+  background: linear-gradient(#fffef6,#c2efff); border: .2em solid white;
+  box-shadow: inset 0 -.26em 0 #95c6fe, 0 .27em #215590, 0 .42em .6em #073b7359; }
+.harbor-short b { position: relative; font-size: 1.22em; background: #164b8e; color: white; line-height: 1.25;
+  padding: .09em .58em .14em; border-radius: 2em; border: .1em solid #fff; margin-top: -.72em;
+  box-shadow: 0 .1em .2em #0833575e; font-weight: 700; }
+.harbor-log { left: max(var(--edge),env(safe-area-inset-left)); display: flex; align-items: center; gap: .32em;
+  border-radius: 2em; color: #10447b; font-size: max(12px,1.14em); padding: .24em .85em .24em .35em;
+  border: 2px solid #fff; box-shadow: 0 3px 0 #25559791; background: #f0fbffef; }
+.harbor-log svg { width: 1.85em; height: 1.85em; }
+.harbor footer { display: flex; align-items: end; justify-content: space-between; gap: 10px; position: absolute;
+  bottom: 0; left: 0; width: 100%; color: white; padding: 4em max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background: linear-gradient(transparent,#043c7066); text-shadow: 0 1px 4px #033764; font-size: clamp(11px,1.22vw,16px); pointer-events:none; }
+.harbor footer button,.harbor footer b { pointer-events:auto; background: #093461a6; border: 1px solid #ffffff66; padding: 3px 10px;
+  border-radius: 14px; font-size: .87em; color: white; white-space:nowrap; }
+.harbor footer small { font-weight: 500; line-height: 1.45; }
+@media (hover:hover) {
+  .harbor button:hover { filter: brightness(1.07) saturate(1.12); transform: translateY(-.19em) scale(1.035); }
+  .sail:hover i, .harbor-short:hover svg { animation: harbor-nod .42s ease-in-out; }
+}
+.harbor button:active { transform: translateY(.24em) scale(.97); filter: saturate(1.25); }
+@keyframes harbor-nod { 30% { transform: rotate(-14deg) scale(1.12) } 70% { transform: rotate(9deg) } }
+@keyframes harbor-arrive { from { opacity: 0; transform: translateY(1.6em) scale(.86) } }
+@keyframes harbor-hello { from { opacity: 0; transform: translateY(-1.8em) rotate(-6deg) scale(.73) } }
+@keyframes harbor-glint { 0%,22%,100% { opacity:0; transform:scale(.1) rotate(-28deg) } 10% { opacity: .95; transform:scale(1) } }
+@keyframes coast-shine { 0% { background-position: 120% 0 } 22%,100% { background-position: -20% 0 } }
+@media (min-aspect-ratio: 2/1) { .harbor-choices { left: calc(24vw - 23em); } }
+@media (max-aspect-ratio: 7/5) {
+  .title.harbor { background-image: url('./art/harbor-square.png'); background-position: 50% 42%; --unit: 1.16vw; }
+  .harbor-choices { left: 1.8%; top: 48%; }
+  .harbor .title-buttons { width: 32em; }
+  .harbor .sail:is(.start,.party) { height: 6.75em; }
+}
+@media (max-aspect-ratio: 9/10) {
+  .title.harbor { background-image: url('./art/harbor-tall.png'); background-position: 50% 54%; --unit:min(2.25vw,1.15vh); }
+  .harbor-choices { inset: max(9%,calc(env(safe-area-inset-top) + 50px)) 0 max(7.6%,calc(env(safe-area-inset-bottom) + 32px));
+    width: 100%; transform: none; align-content: space-between; }
+  .harbor-choices h1 { width: 36em; }
+  .harbor .title-buttons { width: 36em; gap: 1.65em 1.15em; }
+  .harbor .sail { height: 5.35em; }
+  .harbor .sail strong { font-size: 2.11em; }
+  .harbor .sail:is(.start,.party) i { left: 2.35em; }
+  .harbor .sail:is(.start,.party) strong { font-size: 2.9em; }
+  .harbor .sail em { right: 2.95em; }
+  .harbor .party-live b { font-size: 1.23em; }
+  .harbor footer small { font-size: 10px; }
+}
+@media (max-height: 490px) and (orientation:landscape) {
+  .harbor { --edge: 9px; }
+  .harbor-log { font-size: 10px; }
+  .harbor-more { font-size: 8px; }
+  .harbor footer { padding-bottom:5px; font-size:10px; }
+  .harbor .party-live b { font-size: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .harbor *, .harbor *::before,.harbor *::after { animation: none !important; transition: none !important; }
+}
+
+/* A brief headline until opened, with the same explicit dismissal as the original notice. */
+.sys-notice:not(.sys-gift) { left: 48%; top: max(1.85vmin,env(safe-area-inset-top)); width: min(35vw,420px);
+  background: #114580f5; border: 2px solid #fff9; border-radius: 20px; padding: 6px 36px 6px 12px;
+  box-shadow: 0 4px 16px #08487c33; }
+.sys-notice summary { list-style: none; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.sys-notice summary::-webkit-details-marker { display: none; }
+.sys-notice summary b { flex: none; font-weight: 800; font-size: 13px; }
+.sys-notice summary span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.sys-notice summary::after { content: ''; flex: none; width: 5px; height: 5px; border: solid white; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.sys-notice details[open] summary::after { transform: rotate(225deg); }
+.sys-notice details[open] summary span { display: none; }
+.sys-notice details p { max-height: 42vh; overflow: auto; margin-top: 6px; }
+.sys-notice:not(.sys-gift) .sys-notice-x { top: 50%; transform: translateY(-50%); }
+@media (max-width: 700px) {
+  .sys-notice:not(.sys-gift) { top:auto; left:50%; bottom:max(6px,env(safe-area-inset-bottom)); width: min(92%,400px); animation:none; }
+}
+
+.harbor .sail .party-live { font-size: inherit; pointer-events: none; max-width: 98%; right: -.4em; }
+.harbor .sail .party-live b { font-size: clamp(9px,1.12em,18px); }
+.harbor .sail .party-live b.srv { background: #995311; }
+body:has(.ng, .slots-overlay, .game) .sys-notice:not(.sys-gift,.out):has(details:not([open])) {
+  visibility: hidden;
+}
+
+/* One slow pass over the open part of the sky. Keep the silhouettes behind
+   the wordmark, and leave a pause between passes. */
+.harbor-flock { position:absolute; left:0; top:11%; width:10em; height:3em; opacity:0;
+  animation:harbor-glide 24s -5s linear infinite; }
+.harbor-gull { position:absolute; width:3em; overflow:visible; right:0; top:0;
+  filter:drop-shadow(.05em .12em .08em #1168b46b); transform:rotate(7deg); }
+.harbor-gull:nth-child(2) { right:3.25em; top:1.35em; width:2.1em; --wing-delay:-2s; transform:rotate(-9deg); }
+.harbor-gull:nth-child(3) { right:5.7em; top:-.36em; width:1.65em; --wing-delay:-1.3s; }
+.harbor-gull path { transform-origin:32px 23px; animation:harbor-wing 3.2s var(--wing-delay,0s) infinite ease-in-out; }
+.harbor-gull path + path { --tilt:-1; }
+@keyframes harbor-wing {
+  0%,34%,100% { transform:rotate(0); }
+  8%,25% { transform:rotate(calc(var(--tilt,1) * -46deg)); }
+  16% { transform:rotate(calc(var(--tilt,1) * 9deg)); }
+}
+@keyframes harbor-glide {
+  0% { transform:translate(2vw,.2em); opacity:0; }
+  9% { opacity:.93; }
+  26% { transform:translate(19vw,-1.7em); }
+  52% { transform:translate(36vw,-.6em); opacity:.88; }
+  73%,100% { transform:translate(50vw,-2.4em); opacity:0; }
+}
+@media (max-aspect-ratio:7/5) { .harbor-flock { top:15%; } }
+@media (max-aspect-ratio:9/10) { .harbor-flock { top:31.5%; font-size:.88em; } }
+@media (min-aspect-ratio:3/5) and (max-aspect-ratio:9/10) {
+  .harbor-choices h1 { width:32.5em; }
+  .harbor-choices { bottom:max(6.5%,calc(env(safe-area-inset-bottom) + 32px)); }
+}
+@media (max-height:490px) and (orientation:landscape) {
+  .harbor-flock { top:14%; }
+  .harbor .title-buttons { width:32em; }
+  .harbor .sail strong { font-size:1.99em; }
+}

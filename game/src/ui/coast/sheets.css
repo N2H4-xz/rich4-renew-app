@@ -1,0 +1,166 @@
+/* Marine-blue enamel boards and warm highlights match the box art. Retain the original
+   fixed coordinate system for menus that are scaled by the controller. */
+:root {
+  --coast-ink: #123763;
+  --coast-pane: linear-gradient(163deg,#278fd6 0%,#1160b5 45%,#123e89 100%);
+  --coast-paper: linear-gradient(#fffef1,#f5fbff 45%,#dbf3ff);
+  --coast-gold: linear-gradient(#fff999,#ffde38 45%,#ffaf22);
+  --coast-shadow: 0 0 0 3px #0e4d95,0 6px 0 3px #0d397c,0 18px 38px #07284f78;
+}
+#app .ng, #app .slots-overlay { background: #0c41796b; backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+#app .ng-enter { animation: ocean-open .24s ease-out; }
+@keyframes ocean-open { from { opacity: 0; transform: translateY(12px); } }
+#app .boot { background: #1764ae; }
+#app .boot-bg { filter: blur(12px) saturate(1.12) brightness(.67); }
+#app .boot-card, #app .slots-overlay > .msg, #app .game:not(.theme-jq,.theme-cn) .ui-layer > .msg:not(.tb,.ch-box,.special) {
+  border: 4px solid #fcfffc; border-radius: 25px; background: var(--coast-pane); box-shadow: var(--coast-shadow);
+}
+#app .boot-card::before, #app .slots-overlay > .msg::before, #app .game:not(.theme-jq,.theme-cn) .ui-layer > .msg:not(.tb,.ch-box)::before {
+  border: 1px solid #abedff61; inset: 5px;
+}
+#app .game:not(.theme-jq,.theme-cn) .ui-layer > .msg:not(.tb,.ch-box)::after { display:none; }
+/* Keep a ward or prison notice clear of the landmark on short boards. */
+#app .game .ui-layer > .msg.compact-stay {
+  min-width: 0; width: max-content; max-width: 100%; padding: 8px 16px;
+}
+#app .game .ui-layer > .msg.compact-stay > .msg-text {
+  font-size: 17px; line-height: 1.28; margin: 0;
+}
+#app .game .ui-layer > .msg.compact-stay > .msg-text br { display: none; }
+#app .game .ui-layer > .msg.compact-stay > .msg-text .gap { display: inline-block; width: .55em; height: 0; }
+#app .boot-card { animation: coast-float-in .36s cubic-bezier(.2,.86,.32,1.22); }
+@keyframes coast-float-in { from { opacity: 0; transform: scale(.93) translateY(12px) } }
+#app .boot-fill { background: repeating-linear-gradient(-46deg,#fff4 0 12px,transparent 12px 24px) 0 0 / 66px 100%, var(--coast-gold);
+  animation: coast-tide 1.2s linear infinite; box-shadow: inset 0 -3px #f08124; }
+@keyframes coast-tide { to { background-position: 66px 0,0 0; } }
+#app .boot-name, #app .boot-pct { font-weight: 800; }
+#app .boot-pct { text-shadow: 0 0 3px white, 0 0 7px white; }
+#app .boot-track { background: #bcddff; border-color: #f2fbff; }
+#app .boot-tip { background: #0f346585; }
+#app .boot-card > .ribbon, #app .ng .ribbon, #app .slots-overlay .ribbon,
+#app .game:not(.theme-jq,.theme-cn) .ui-layer > .msg > .ribbon {
+  background: var(--coast-gold); font-weight: 850; color: #803107; border-color: #ffffec;
+  text-shadow: 0 1px #fff3ac; box-shadow: 0 3px #d46613,0 5px #173e70,0 7px 8px #12356140; }
+#app .game:not(.theme-jq,.theme-cn) .ui-layer > .cloud {
+  border-color: #1262ac; background: #fffef4; box-shadow: 0 4px #123969,0 9px 14px #11345144;
+  color: #172f52; border-width: 4px; }
+#app .game:not(.theme-jq,.theme-cn) .cloud::after { border-top-color: #1262ac; }
+#app .game:not(.theme-jq,.theme-cn) .cloud-body b { color: #1665a7; }
+#app .game:not(.theme-jq,.theme-cn) .ui-layer > :is(.msg.ask,.cloud) { animation: coast-float-in .21s cubic-bezier(.17,.75,.32,1.19); }
+#app :is(.ng,.sys-sheet,.slots-overlay) .candy, #app .game:not(.theme-jq,.theme-cn) .choices .candy { font-weight: 700;
+  transition: filter .15s,transform .14s; }
+#app :is(.ng,.sys-sheet,.slots-overlay) .candy.ghost { background: var(--coast-paper); box-shadow: 0 3px #79a3d1,0 5px #17477a;
+  color: var(--coast-ink); text-shadow:none; }
+#app .game:not(.theme-jq,.theme-cn) .choices .candy.yes,#app .ng-actions .candy.yes {
+  background: var(--coast-gold); color: #793604; text-shadow: 0 1px #fff6b1; box-shadow: 0 3px #d76618,0 5px #154479;
+}
+#app .ng-actions .candy.yes::after { content: ''; display: inline-block; width: 0; height: 0; margin-left: .56em;
+  border: solid transparent; border-width: .32em 0 .32em .5em; border-left-color: #ac510a; vertical-align: .05em; }
+#app .sys-grid .chip:not(.on) { color: #f5fdff; border-color: #8dcafb6b; background: #0b3e813f; }
+#app .sys-grid .chip.on { color: #6a3105; background: var(--coast-gold); font-weight: 700; }
+#app .slots-overlay .slot-row:not(.empty) { background: var(--coast-paper); color: var(--coast-ink); }
+#app .slots-overlay .slot-row.empty { background: #0a3f783d; border-color: #78c2efab; }
+#app .slots-overlay .slot-row.empty:disabled { opacity: .75; }
+@media (hover:hover) {
+  #app :is(.sys-grid .chip,.ng button,.slots-overlay .slot-row,.choices .candy):not(:disabled):hover {
+    filter: brightness(1.055) saturate(1.12); transform: translateY(-2px); }
+}
+#app :is(.ng button,.slots-overlay button,.choices .candy):not(:disabled):active { transform: translateY(1px) scale(.97); }
+
+/* New game – postcard selector and player seats on a cream board. */
+#app .msg.sheet.ng-sheet {
+  background: radial-gradient(ellipse at 18% 0%,#fffdf1,transparent 62%),linear-gradient(#edfbff,#d6f0ff);
+  border: 5px solid white; color: var(--coast-ink); box-shadow: 0 0 0 4px #328bd1,0 5px 0 5px #104783,0 16px 40px #00234778;
+  border-radius: 27px;
+}
+#app .ng-sheet::before { border: 0; inset: 0; border-radius: 22px; box-shadow: inset 0 -4px #abdaef; }
+#app .ng-sheet > .ribbon { padding-inline: 33px; letter-spacing: 2px; }
+#app .ng-sheet > .ribbon::before, #app .ng-sheet > .ribbon::after { content: '✦'; font-size: 14px; color: #fffef0; text-shadow: 0 1px #d68c24; }
+#app .ng-sheet button { transition: filter .14s,transform .14s; }
+#app .ng-head h3, #app .ng-opt, #app .ng-opt.hot > span, #app .ng-start, #app .ng-date,
+#app .ng-tycoon figcaption, #app .ng-tycoon-note, #app .ng-ty-who, #app .ng-maps .info-none {
+  color: var(--coast-ink); text-shadow: none;
+}
+#app .ng-head h3 { color: #0e5080; font-weight: 850; font-size: 18px; padding-left: 11px; position: relative; }
+#app .ng-head h3::before { content:''; position:absolute; left:0; top:1px; bottom:1px; width:6px; border-radius: 6px; background: #ff9625; }
+#app .ng-players-sec h3::before { background: #15ae9b; }
+#app .ng-head .chip { padding: 5px 10px; font-weight: 700; }
+#app .ng-sheet .chip { background: #fff; color: #24527a; border-color: #b0d4eb; box-shadow: 0 1px #92bdd5; }
+#app .ng-sheet .chip.on, #app .ng-mode .on { background: linear-gradient(#2aaeee,#0d74d0); color: #fff; border-color: #117ac5;
+  text-shadow: 0 1px #11447f; box-shadow: 0 2px #0a559d; }
+#app .ng-map, #app .ng-pick { position: relative; color: #194474; background: #fff; border-color: #bddff0; box-shadow: 0 2px #95c1dc;
+  font-weight: 700; }
+#app .ng-pick img { border-color: #cee3ee; background: #e3f5fc; }
+#app .ng-pick.taken { opacity:1; background: #dcecf7; }
+#app .ng-pick.taken img { border-color: var(--c); }
+#app .ng-map.on, #app .ng-pick.mine { color: #612b07; background: linear-gradient(#fff6ab,#ffda48); border-color: #ffad13;
+  box-shadow: 0 2px #e7880b,0 3px 7px #ef911d4d; }
+#app .ng-map.on::after { content:''; position:absolute; top: 5px; right: 5px; width: 21px; height: 21px; border-radius: 50%;
+  border: 2px solid white; box-shadow: 0 2px 4px #7f4a2361; background: #feac16 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 10 3.3 3.4L15.5 6' stroke='%23753a06' fill='none' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% 100%; }
+#app .ng-map span { padding: 0 2px; }
+#app .ng-pick.mine img { border-color: #fff; }
+#app .ng-pick em { padding: 1px 5px; font-weight: 850; box-shadow: 0 1px 3px #183a6c55; border: 1px solid #fff; text-shadow: 0 1px 2px #142747; }
+#app .ng-seat { color: var(--coast-ink); background: #fff; box-shadow: 0 2px #b8d8ef; }
+#app .ng-seat.picking { background: #ffefb6; box-shadow: 0 0 0 2px #ffbe2a; }
+#app .ng-seat .chip { font-weight: 700; }
+#app .ng-seat b { font-weight: 750; }
+#app .ng-lineup.tycoon span { color: var(--coast-ink); }
+#app .ng-opts { scrollbar-width: thin; scrollbar-color: #71acdf #e4f2ff; }
+#app .ng-opt { font-weight: 700; }
+#app .ng-opt .stepper { max-width: none; gap: 1px; grid-template-columns: 35px 1fr 35px; }
+#app .ng-opt .stepper button:not(.val) { font-size: 21px; line-height: 1; color: #1663ae; background: #bcddf6; border-radius: 12px 0 0 12px; box-shadow: inset 0 -2px #8ebfe3; font-weight: 800; }
+#app .ng-opt .stepper button:last-child:not(.val) { border-radius: 0 12px 12px 0; }
+#app .ng-opt .stepper .val, #app .ng-opt .ng-custom { font-weight: 700; border-radius: 0; color: #124175; background: #fff;
+  box-shadow: inset 0 -2px #c3dfee; }
+#app .ng-opt .ng-custom, #app .ng-opt .ng-mode { max-width: none; border-radius: 11px; }
+#app .ng-mode { background: #bbdff5; border: 0; }
+#app .ng-mode button:not(.on) { color: #234f76; }
+#app .ng-opt.hot.on .val, #app .ng-custom-opt.on .ng-custom { background: #fff1ad; color: #793b06; }
+#app .ng-head [data-reroll] { color:#0d6766; background:#e0fff1; border-color:#83d8be; }
+#app .ng-start { font-size: 13px; font-weight: 600; color: #305579; }
+#app .ng-sheet:not(.portrait) .ng-opts { gap: 5px; }
+#app .ng-sheet:not(.portrait) .ng-actions { padding-right: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  #app .ng-enter,#app .boot-card,#app .boot-fill,#app .game .ui-layer > :is(.msg.ask,.cloud) { animation:none !important; }
+  #app .ng-sheet button { transition: none; }
+}
+
+/* Standard land and facility questions. Keep the dialog clear of the avatar on short screens. */
+#app .msg.ask.deed .deed-main {
+  display:flex; align-items:center; justify-content:center; gap:9px; position:relative;
+  margin:5px 0 7px; padding:5px 12px; background:var(--coast-paper); border-radius:14px;
+  color:#16436a; box-shadow:0 2px #92cbf0,inset 0 1px white; font-size:14px; line-height:1.25;
+  text-shadow:none; text-align:left;
+}
+#app .deed-main i { flex:none; width:45px; height:45px; filter:drop-shadow(0 2px 1px #1256a033); }
+#app .deed-main strong { font-size:18px; font-weight:800; }
+#app .deed-main b { font-size:17px; color:#ba4608; font-weight:800; white-space:nowrap; }
+#app .msg.ask.deed .choices.yesno .candy.no { background:linear-gradient(#66dbf9,#2199de 56%,#1a6ec8);
+  color:#fff; box-shadow:0 3px #18488f,0 5px #092f71; text-shadow:0 1px #0e4484; }
+@media (max-height:440px) {
+  #app .msg.ask.deed .deed-main { margin:3px 0 5px; padding:3px 7px; }
+  #app .deed-main i { width:36px; height:36px; }
+  #app .deed-main strong, #app .deed-main b { font-size:15px; }
+  #app .msg.ask.deed > .msg-text { font-size:15px; margin-bottom:5px; }
+}
+
+/* The grid controller chooses the number and size of the cells. Fit the frame
+   to that grid afterwards so a few cards don't leave a huge empty strip. */
+#app .game:not(.theme-jq,.theme-cn) .msg.tiles:has(> .choices.tiles:empty) { width:min(320px,100%); }
+#app .game:not(.theme-jq,.theme-cn) .msg.card-grid.fitted { width:max-content; }
+#app .game:not(.theme-jq,.theme-cn) .choices.tiles .candy.tile {
+  background:linear-gradient(#fffef2 50%,#ddf4ff); border:2px solid white; color:#183f66;
+  box-shadow:0 3px #74acd6,0 5px #123e7c; text-shadow:none;
+}
+#app .game:not(.theme-jq,.theme-cn) .choices.tiles .candy.tile:not(:disabled):is(:active,:hover,:focus-visible) {
+  background:var(--coast-gold); color:#803306; box-shadow:0 3px #d97d18,0 5px #123e7c;
+}
+#app .game .tile-pic > svg { width:94%; height:94%; filter:drop-shadow(0 2px 1px #17528633); }
+#app .game .choices .tile-count {
+  display:block; font:bold max(11px,var(--fs,13px))/1.25 system-ui,sans-serif;
+  right:-3px; top:-4px; padding:0 4px 1px; background:linear-gradient(#ff733f,#e12b39); color:white;
+  border-radius:12px; border:1.5px solid white; box-shadow:0 1px 3px #00447c55; text-shadow:0 1px #ae2026;
+}
+#app .game:not(.theme-jq,.theme-cn) .msg.tiles .tile-name { font-weight:800; }
+#app .game .choices.tiles .ghost { background:linear-gradient(#69d1ff,#3285d5); color:white; text-shadow:0 1px #0c4474;
+  box-shadow:0 3px #195eb1,0 5px #0b326d; }
