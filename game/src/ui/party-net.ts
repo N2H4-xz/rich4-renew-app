@@ -275,7 +275,7 @@ export function startMsg(r: Room, fill: number, startDate: number, seed: number)
 type Msg =
   | { t: 'hi'; name: string; character: number; have?: number; gen?: number; region?: string; cc?: string; prev?: string; nick?: string; contact?: Contact; /** v0.7.4 on (party-version.ts). */ ver?: string; /** 圍觀: a spectator, and its install's id (one sent away stays away with a new connection). */ watch?: boolean; dev?: string }
   | { t: 'char'; character: number; nick?: string; contact?: Contact }
-  | { t: 'lobby'; members: Member[]; map: string; shared: boolean; /** The host's version (v0.7.4 on). */ ver?: string; /** The room's rules (issue #31; none: the defaults). */ rules?: PartyRules }
+  | { t: 'lobby'; members: Member[]; map: string; shared: boolean; fill?: number; /** The host's version (v0.7.4 on). */ ver?: string; /** The room's rules (issue #31; none: the defaults). */ rules?: PartyRules }
   | { t: 'start'; start: StartMsg }
   /** 途中加入: the game's seats changed (a player joined for a computer's seat). */
   | { t: 'seats'; seats: Record<string, number> }
@@ -503,6 +503,8 @@ export class Room {
   shared = false;
   /** The rules the host picked (issue #31), kept on every phone. */
   rules: PartyRules = { ...DEFAULT_RULES };
+  /** Lobby only. The start message still carries the final list of players. */
+  fill: 0 | 4 | 8 = 4;
   started: StartMsg | null = null;
   /**
    * Issue #50 (a player whose app closed came back with the room code and was a stranger): every phone keeps the game
@@ -1004,8 +1006,17 @@ export class Room {
     return c;
   }
 
+  setFill(n: number) {
+    if (!this.host || this.started || (n !== 0 && n !== 4 && n !== 8)) return;
+    this.fill = n;
+    this.lobbyChanged();
+  }
+
   private lobbyChanged() {
-    const m: Msg = { t: 'lobby', members: this.members, map: this.map, shared: this.shared, rules: this.rules, ...(this.ver !== null ? { ver: this.ver } : {}) };
+    if (this.fill === 4 && this.members.length >= 4) this.fill = 0;
+    // 途中加入 needs computer seats until four humans are present.
+    if (!this.fill && this.members.length < 4 && this.rules.dropIn && !(this.rules.realtime && rtMapOk(Number(this.map)))) this.fill = 4;
+    const m: Msg = { t: 'lobby', members: this.members, map: this.map, shared: this.shared, fill: this.fill, rules: this.rules, ...(this.ver !== null ? { ver: this.ver } : {}) };
     for (const c of this.guests.values()) c.open && c.send(m);
     this.noteLevel(roomLevel(this.members.map(x => x.ver)));
     this.onLobby();
@@ -1048,6 +1059,7 @@ export class Room {
       const bad = this.ver !== null ? hostMismatch(this.ver, m.ver) : null;
       if (bad) { this.leaveRefused(bad); return; }
       this.members = m.members; this.map = m.map; this.shared = m.shared; this.rules = cleanRules(m.rules);
+      this.fill = m.fill === 0 || m.fill === 8 ? m.fill : 4;
       if (!this.started) this.noteLevel(roomLevel(this.members.map(x => x.ver)));
       this.onLobby(); this.onVotes();
       this.replied?.('');

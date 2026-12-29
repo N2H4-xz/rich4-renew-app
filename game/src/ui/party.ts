@@ -274,8 +274,6 @@ export function openParty(d: PartyDeps): void {
 
   function roomView(r: Room) {
     inParty('room');
-    /** Computers up to this many players (4 or 8), or 0: players only. */
-    let fill = 4;
     /** 自訂規則's window while open (a guest's follows the host). */
     let crWin: { update(c: import('./custom-rules').CustomRules): void } | null = null;
     show(r.shared ? '共享房間' : '私享房間', `<div class="pt-dyn"></div>
@@ -347,8 +345,7 @@ export function openParty(d: PartyDeps): void {
       const host = r.members[0]?.id === r.myId;
       const mine = r.members.find(m => m.id === r.myId);
       if (mine) nick.placeholder = CHARACTERS[mine.character].name;
-      if (fill && fill <= r.members.length) fill = fill === 4 ? 0 : fill; // 補滿4人 with four players already: players only
-      if (r.rules.dropIn && !rtRoom(r) && !fill && r.members.length < 4) fill = 4; // 途中加入: computers keep the seats for whoever comes
+      const fill = r.fill;
       // 協同作戰: the room's number of computers, the two sides told apart
       const co = coopCpus(r), coMax = ROOM_MAX - r.members.length;
       const cpuSeats = co || (fill ? Math.max(0, fill - r.members.length) : 0);
@@ -494,7 +491,7 @@ export function openParty(d: PartyDeps): void {
       const ch = t.closest<HTMLElement>('[data-ch]')?.dataset.ch;
       if (ch !== undefined && r.host) { audio.ui('click'); r.setRules({ challenge: Number(ch) }); return; }
       if (k) { const id = k.dataset.kick!; void uiConfirm(`發起請出 ${r.nameOf(id)}？需要另外兩位玩家同意`, '發起').then(ok => { if (ok) r.vote(id); }); return; }
-      if (f) { audio.ui('click'); fill = Number(f.dataset.fill); render(); return; }
+      if (f) { audio.ui('click'); r.setFill(Number(f.dataset.fill)); return; }
       const who = t.closest<HTMLElement>('[data-who]')?.dataset.who;
       if (who && !k) { const m = r.members.find(x => x.id === who); if (m) { audio.ui('click'); showContact(box, m, face(m.character)); } return; }
       if (a === 'char') {
@@ -506,11 +503,11 @@ export function openParty(d: PartyDeps): void {
         return;
       }
       if (a === 'home') { audio.ui('no'); home(); box.onclick = menu; return; }
-      if (a === 'go' && r.members[0]?.id === r.myId && (r.members.length >= 2 || (r.rules.dropIn && !rtRoom(r)) || coopCpus(r) > 0 || fill > r.members.length)) {
+      if (a === 'go' && r.members[0]?.id === r.myId && (r.members.length >= 2 || (r.rules.dropIn && !rtRoom(r)) || coopCpus(r) > 0 || r.fill > r.members.length)) {
         audio.ui('yes');
         // alone with the computers (the user 2026-11-28): friends who come later take a computer's seat (途中加入)
         if (r.members.length < 2 && !coopCpus(r) && !rtRoom(r) && !r.rules.dropIn) r.setRules({ dropIn: 1 });
-        const s = startMsg(r, fill, today(), (Math.random() * 2 ** 32) >>> 0);
+        const s = startMsg(r, r.fill, today(), (Math.random() * 2 ** 32) >>> 0);
         if (!isLibKey(r.map)) { r.start(s); return; }
         // a library map: built here first, its cards and rules into the settings, the same id on every phone
         const lib = r.map.slice(4);

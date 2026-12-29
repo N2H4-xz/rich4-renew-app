@@ -43,6 +43,23 @@ describe('rule values', () => {
 });
 
 describe('the rules in a room (mocked PeerJS)', () => {
+  it('shows the same computer seats on entry and after a change, with only the host in control', async () => {
+    const host = room(0), guest = room(1);
+    const code = await host.create('0', false);
+    host.setFill(0);
+    await guest.join(code); await settle();
+    expect(guest.fill).toBe(0);
+    guest.setFill(4);
+    host.setFill(6);
+    await settle();
+    expect([host.fill, guest.fill]).toEqual([0, 0]);
+    host.setFill(8); await settle();
+    expect(guest.fill).toBe(8);
+    expect(startMsg(host, host.fill, pack(2026, 10, 29), 1234).settings.players).toHaveLength(8);
+    host.setFill(0); host.setRules({ dropIn: 1 }); await settle();
+    expect([host.fill, guest.fill]).toEqual([4, 4]);
+  });
+
   it('untouched: every phone has the defaults, and the game starts with them', async () => {
     const host = room(0);
     const code = await host.create('2', false);
@@ -112,6 +129,7 @@ describe('the rules in a room (mocked PeerJS)', () => {
     await a.join(code); await settle();
     await b.join(code); await settle();
     host.setRules(PICKED);
+    host.setFill(8);
     await settle();
     host.close();
     for (let k = 0; k < 40 && !(a.host && a.members.filter(m => !m.away).length === 2 && b.connected()); k++) await settle(250);
@@ -121,6 +139,7 @@ describe('the rules in a room (mocked PeerJS)', () => {
     const c = room(4);
     await c.join(code); await settle();
     expect(c.rules).toEqual(PICKED);
+    expect([a.fill, b.fill, c.fill]).toEqual([8, 8, 8]);
     a.setRules({ traffic: 1 }); // the new host may change them
     await settle();
     expect(b.rules.traffic).toBe(1);
