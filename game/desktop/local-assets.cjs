@@ -10,7 +10,7 @@ function file(path) {
 }
 
 function folder(dir) {
-  const roots = ['resources/dist/assets', 'dist/assets', 'assets', ''].map(sub => resolve(dir, sub));
+  const roots = ['Contents/Resources/dist/assets', 'resources/dist/assets', 'dist/assets', 'assets', ''].map(sub => resolve(dir, sub));
   const score = root => required.filter(name => file(join(root, name))).length;
   const best = roots.map(path => ({path, count:score(path)})).sort((a,b) => b.count - a.count)[0];
   const base = best.count ? best.path : dir;
@@ -105,13 +105,22 @@ function candidates(app, exe = process.execPath, explicit = process.env.RICH4_AS
   let saved = '';
   try { saved = fs.readFileSync(config, 'utf8').trim(); } catch { /* first run */ }
   const paths = new Set([explicit, saved].filter(Boolean));
-  const dir = dirname(exe);
-  const roots = new Set([dir, dirname(dir), app.getPath('downloads'), app.getPath('desktop')]);
+  const bundle = resolve(dirname(exe), '../..');
+  const mac = bundle.endsWith('.app');
+  const dir = mac ? dirname(bundle) : dirname(exe);
+  if (mac) {
+    for (const name of ['大富翁4.app','Rich4.app']) {
+      paths.add(join(dir, name));
+      paths.add(join('/Applications', name));
+      paths.add(join(app.getPath('home'), 'Applications', name));
+    }
+  }
+  const roots = new Set([dir, ...(mac ? [] : [dirname(dir)]), app.getPath('downloads'), app.getPath('desktop')]);
   for (const root of roots) {
     try {
       const names = fs.readdirSync(root, {withFileTypes:true});
       for (const e of names) {
-        if (e.isDirectory() && (/^Rich4(?:-1\.4\.2-windows)?$/i.test(e.name) || (e.name === 'assets' && root === dir))) {
+        if (e.isDirectory() && (/^Rich4(?:-1\.4\.2-windows)?$/i.test(e.name) || (mac && /^(Rich4|大富翁4)\.app$/i.test(e.name)) || (e.name === 'assets' && root === dir))) {
           const d = join(root, e.name);
           paths.add(d);
           if (e.name !== 'Rich4' && fs.existsSync(join(d,'Rich4'))) paths.add(join(d,'Rich4'));

@@ -33,8 +33,22 @@ function fixture(t) {
   fs.writeFileSync(compressed,zipSync(buffers));
   const bundle = join(base,'rich4-assets.tar');
   tar.c({file:bundle,cwd:dirname(root),sync:true},['assets']);
+  if (process.env.COAST_TEST_TAR) fs.copyFileSync(bundle, process.env.COAST_TEST_TAR);
   return { base,dir,root,app,compressed,bundle };
 }
+
+test('macOS finds the original app beside the portable app and loads only its resources', async t => {
+  const f = fixture(t);
+  const original = join(f.base,'大富翁4.app');
+  const resources = join(original, 'Contents', 'Resources', 'dist', 'assets');
+  fs.mkdirSync(dirname(resources), {recursive:true});
+  fs.cpSync(f.root, resources, {recursive:true});
+  const exe = join(f.base,'大富翁4 港湾版.app','Contents','MacOS','Rich4');
+  const paths = candidates(f.app,exe,null);
+  assert.ok(paths.includes(original));
+  assert.equal((await openSource(original)).path,resources);
+  assert.ok(!paths.includes(join(f.base,'大富翁4 港湾版.app')));
+});
 
 for (const kind of ['dir','root','compressed','bundle']) {
   test('local asset source: ' + kind, async t => {

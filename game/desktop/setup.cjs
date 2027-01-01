@@ -41,7 +41,9 @@ async function setup(app) {
     const folder = kind === 'folder';
     try {
       const { filePaths } = await dialog.showOpenDialog(win, folder
-        ? {title:'选择 Rich4 或 assets 文件夹', properties:['openDirectory']}
+        ? process.platform === 'darwin'
+          ? {title:'选择已有的大富翁4.app 或素材文件夹', properties:['openDirectory','openFile'], filters:[{name:'Mac 客户端',extensions:['app']}]}
+          : {title:'选择 Rich4 或 assets 文件夹', properties:['openDirectory']}
         : {title:'选择本地素材包', properties:['openFile'], filters:[{name:'游戏素材包',extensions:['tar','zip']}]});
       if (filePaths.length) return choose(filePaths[0]);
       idle();

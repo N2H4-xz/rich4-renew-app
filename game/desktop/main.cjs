@@ -83,7 +83,7 @@ function writable(dir) {
 function savesDir() {
   if (saveDir) return saveDir;
   const exe = process.execPath;
-  const game = !app.isPackaged || process.env.RICH4_USER_DATA ? null
+  const game = !app.isPackaged || process.env.RICH4_USER_DATA || (portable && process.platform === 'darwin') ? null
     : process.platform === 'darwin' ? (exe.includes('/AppTranslocation/') ? null : join(exe, '..', '..', '..', '..')) : dirname(exe);
   const here = game ? join(game, 'save') : null;
   saveDir = here && writable(here) ? here : join(app.getPath('userData'), 'save');
