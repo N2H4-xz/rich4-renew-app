@@ -1,8 +1,10 @@
 # 大富翁4 重制版 App（rich4-renew-app）
 
-## 港湾版 · Windows 10 / 11 x64
+## 港湾版 · Windows 10 / 11 x64 和 macOS 通用版
 
-[下载免安装包及校验文件](https://github.com/N2H4-xz/rich4-renew-app/releases/latest) · [启动与联机说明](game/desktop/PORTABLE.txt) · [构建说明](game/desktop/README.md)
+[下载两个平台的安装包及校验文件](https://github.com/N2H4-xz/rich4-renew-app/releases/latest) · [Windows 说明](game/desktop/PORTABLE.txt) · [Mac 说明](game/desktop/MAC.txt) · [构建说明](game/desktop/README.md)
+
+**联机分散出生**　请全员更新到 v1.4.2-coast.4，重新建房开局。派对模式会尽量让玩家之间相隔 8 至 12 格或更远，地图拥挤时会缩短间距。单机和有旧版玩家的房间仍沿用原来的随机出生规则。
 
 本分支基于 [iam567/rich4-renew-app v1.4.2](https://github.com/iam567/rich4-renew-app/tree/v1.4.2)。新增棋盘、角色与界面表现、独立缩放和定位，修复联机大厅电脑席位显示。新版普通牌池开局只有一张均富卡，与普通 1.4.2 混玩时沿用旧版规则。
 

@@ -70,6 +70,7 @@ export const CHANGES: readonly Change[] = [
   // money) — not shown there any more; the interest is paid as before (core/game.ts MapRules.quietMonth)
   { id: 'sea-quiet-month', since: '1.4.2', name: '盛世起航：每月一號不再彈出銀行結算' },
   { id: 'single-wealth-card', since: '1.4.2.1', name: '均富卡：開局牌池只有一張' },
+  { id: 'spread-starts', since: '1.4.2.2', name: '派對模式：開局分散降落' },
 ];
 
 /** Compares two versions part by part as numbers (1.0.1.5 < 1.2.0 < 1.2.10); a missing part is 0. */

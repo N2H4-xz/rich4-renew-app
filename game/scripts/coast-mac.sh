@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $(uname -s) == Darwin ]] || { echo 'Requires macOS'; exit 1; }
 mkdir -p .cache release
 root=$(mktemp -d "$PWD/.cache/coast-mac-XXXXXXXX")
-name=Rich4-Coast-v1.4.2-coast.3-mac-universal.dmg
+name=Rich4-Coast-v1.4.2-coast.4-mac-universal.dmg
 test ! -e "release/$name"
 export RICH4_NO_ASSETS=1 RICH4_PORTABLE=1
 export RICH4_DIST="$root/web" RICH4_DESKTOP_OUT="$root/out"

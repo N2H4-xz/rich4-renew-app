@@ -148,6 +148,8 @@ export interface Player {
   autopilot: boolean;
   bankrupt: boolean;
   placed: boolean;
+  /** First party landing. Keep it even after the first move, including in a mid-round save. */
+  landingNode?: number;
   node: number;
   lastNode: number;
   dir: number;

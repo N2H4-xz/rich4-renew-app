@@ -1,4 +1,4 @@
-大富翁4 港湾版　｜　macOS 通用版　｜　v1.4.2-coast.3
+大富翁4 港湾版　｜　macOS 通用版　｜　v1.4.2-coast.4
 
 安装
 1. 把「大富翁4 港湾版」拖到 Applications（应用程序），拷贝完成后弹出磁盘映像。
@@ -11,8 +11,8 @@
 联机
 房主选择「派对模式 → 建立房间 → 私享房间」，把房间码发给朋友。
 其他人选择「派对模式 → 进入房间」，输入房间码。
-联机规则版本为 1.4.2.1，与 Windows 版 v1.4.2-coast.2 相同。网络服务由上游提供。
+Windows 和 Mac 玩家都更新到 v1.4.2-coast.4 后重新建房，即可分散出生。联机规则版本为 1.4.2.2。和旧版混玩时沿用原来的随机出生规则。网络服务由上游提供。
 
-源码 https://github.com/N2H4-xz/rich4-renew-app/tree/v1.4.2-coast.3
+源码 https://github.com/N2H4-xz/rich4-renew-app/tree/v1.4.2-coast.4
 上游 https://github.com/iam567/rich4-renew-app
 程序按 GPL-3.0-or-later 发布。原游戏素材不在此授权范围内。

@@ -636,7 +636,7 @@ export class ShengshiSeaRules implements MapRules {
     const free = this.nodesOfRegion('南洋').filter(n => !this.isStation(n) && !g.node(n).noDrop && g.node(n).adjacent.some(Boolean)
       && !g.players.some(q => q.placed && q.node === n) && !this.roamAt(n) && !g.objects.at(n));
     if (!free.length) return this.homeNode();
-    const n = free[g.rng.below(free.length)];
+    const n = g.pickLanding(free);
     this.see(n);
     return n;
   }

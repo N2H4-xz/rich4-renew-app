@@ -25,6 +25,7 @@ import { cardName } from './modules/cards';
 import { playReward } from './rewards';
 import { ledgerOf, observed, type Ledger } from './stats';
 import { ruleOn } from './compat';
+import { spreadStarts } from './landing';
 import {
   DAY_LIMITS, FUNDS, LAND_LIMIT_MONTHS, VICTORY_MULTIPLES,
   type CoopSide, type FacilityOff, type GameSettings, type Option, type Player, type TurnAnswer, type SettleAnswer, type SettleOpt,
@@ -809,6 +810,13 @@ export class Game {
     return walk ? walk.next(at, from) : this.forks.follow(p, at, from);
   }
 
+  /** Standard roads and special maps supply their own legal candidates. Draw exactly once. */
+  pickLanding(free: number[]): number {
+    const choices = this.settings.party && ruleOn(this.settings.level, 'spread-starts')
+      ? spreadStarts(this.board.nodes, free, this.players) : free;
+    return choices[this.rng.below(choices.length)];
+  }
+
   /** Random free node _rich4_find_random_unoccupied_(distant_)node (docs/rules/01 §6.6). */
   randomFreeNode(near?: BoardNode, what?: number): BoardNode {
     const taken = new Set([...this.players.filter(q => q.placed).map(q => q.node), ...this.objects.slots.filter(o => o.node).map(o => o.node)]);
@@ -816,6 +824,7 @@ export class Game {
     if (this.rules?.dropZone) free = free.filter(n => this.rules!.dropZone!(n));   // 盛世起航: only in 南京城
     // (a map that keeps some drops to a part of it: 清明上河; every other map draws from the same list as before)
     if (what !== undefined && this.rules?.dropAllowed) { const ok = free.filter(n => this.rules!.dropAllowed!(n, what)); if (ok.length) free = ok; }
+    if (what === 0 && !near) return this.node(this.pickLanding(free.map(n => n.id)));
     // A small map can have no node 300 px away (大富翁城, docs/rules/19): after many misses the last draw is taken
     // (never reached on the original maps, so their rand() sequence is unchanged).
     for (let tries = 0; ; tries++) {
@@ -1668,6 +1677,7 @@ export class Game {
   private *airdrop(p: Player): Flow {
     const start = this.rules?.startNode?.(this, p);   // 盛世起航 · 航海圖: a square of 南洋's open water
     const node = start ? this.node(start) : this.randomFreeNode(undefined, 0);
+    if (this.settings.party && ruleOn(this.settings.level, 'spread-starts')) p.landingNode = node.id;
     const ways = node.adjacent.filter(Boolean);
     p.node = node.id;
     p.lastNode = ways[this.rng.below(ways.length)];
