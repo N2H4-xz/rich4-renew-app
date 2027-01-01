@@ -20,8 +20,8 @@ test -z "$(find "$RICH4_DIST/assets" -mindepth 1 -type d -print -quit)"
 mkdir "$root/image"
 app=$(find "$RICH4_DESKTOP_OUT/mac-universal" -maxdepth 1 -name '*.app' -print -quit)
 test -n "$app"
-mv "$app" "$root/image/"
-app="$root/image/$(basename "$app")"
+mv "$app" "$root/image/大富翁4 港湾版.app"
+app="$root/image/大富翁4 港湾版.app"
 docs="$app/Contents/Resources/licenses"
 mkdir -p "$docs"
 cp ../LICENSE ../THIRD_PARTY.md "$docs/"
@@ -36,7 +36,7 @@ done
 binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 for f in "$app/Contents/MacOS/$binary" "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework"; do
   lipo -archs "$f"
-  lipo -verify_arch arm64 x86_64 "$f"
+  lipo "$f" -verify_arch arm64 x86_64
 done
 codesign --force --deep --sign - --timestamp=none "$app"
 codesign --verify --strict --deep --verbose=2 "$app"
