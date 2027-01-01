@@ -13,7 +13,8 @@ module.exports = {
   copyright: 'Rich4 remake',
   extraMetadata: { version, ...(process.env.RICH4_PORTABLE === '1' ? { coastPortable: true } : {}) },
   directories: { output: process.env.RICH4_DESKTOP_OUT || join(__dirname, 'out'), buildResources: 'build' },
-  files: ['main.cjs', 'preload.cjs', 'lan-relay.cjs', 'local-assets.cjs', 'package.json', 'node_modules/ws/**'],
+  files: ['main.cjs', 'preload.cjs', 'lan-relay.cjs', 'local-assets.cjs', 'archive.cjs',
+    'setup.cjs', 'setup-preload.cjs', 'setup.html', 'package.json'],
   extraResources: [{ from: process.env.RICH4_DIST || join(__dirname, '..', 'dist'), to: 'dist' }],
   asar: true,
   // 修改器 (the user 2026-12-06, main.cjs SHIPPED): the shipped exe is no Node and takes no debugger of its own

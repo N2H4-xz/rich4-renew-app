@@ -19,6 +19,10 @@ foreach ($name in '@fontsource/huninn','@fontsource/chiron-goround-tc','@fontsou
   }
 }
 Copy-Item "$PSScriptRoot/node_modules/ws/LICENSE" "$docs/ws.txt"
+foreach ($name in 'tar','yauzl','pend','@isaacs/fs-minipass','minipass','chownr','minizlib','yallist') {
+  $dest = New-Item -ItemType Directory (Join-Path $docs ($name -replace '/', '-'))
+  Get-ChildItem "$PSScriptRoot/node_modules/$name" -Filter 'LICEN*' | Copy-Item -Destination $dest -Recurse
+}
 Push-Location (Split-Path $stage)
 try {
   & "$PSScriptRoot/node_modules/7zip-bin/win/x64/7za.exe" a -tzip -mx=5 -mmt=4 $out Rich4-Coast

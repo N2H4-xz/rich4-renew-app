@@ -157,9 +157,9 @@ function createWindow() {
 function appFile(url) {
   let path = decodeURIComponent(new URL(url).pathname);
   if (path === '/' || path === '/index.html') { path = '/index.html'; overlay = portable ? null : chooseOverlay(); }
-  if (assetRoot) {
-    const local = require('./local-assets.cjs').localFile(assetRoot, path);
-    if (local) return { file: local };
+  if (assetRoot && path.startsWith('/assets/')) {
+    const rel = path.slice('/assets/'.length);
+    if (assetRoot.has(rel)) return assetRoot.local ? { file: assetRoot.local(rel) } : { entry: rel };
   }
   if (overlay) {
     const o = normalize(join(overlay, path));
@@ -171,16 +171,20 @@ function appFile(url) {
   return { file };
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  let launcher;
   if (portable) {
-    assetRoot = require('./local-assets.cjs').selectAssets(app, require('electron').dialog);
-    if (!assetRoot) return app.quit();
+    launcher = await require('./setup.cjs').setup(app);
+    if (!launcher) return app.quit();
+    assetRoot = launcher.source;
+    app.once('before-quit', () => { void assetRoot.close?.(); });
   }
   // Electron 25 and up: protocol.handle. The Windows 7 build (the user 2026-11-03) runs Electron 22, the last for
   // Windows 7 / 8, which only has the file protocol: the same files, by path (error -6 = not found, -10 = denied).
   if (protocol.handle) {
     protocol.handle('app', req => {
       const r = appFile(req.url);
+      if (r.entry) return assetRoot.response(r.entry);
       return r.file ? net.fetch(pathToFileURL(r.file).toString()) : new Response('', { status: r.status });
     });
   } else {
@@ -196,6 +200,7 @@ app.whenReady().then(() => {
     ]));
   } else Menu.setApplicationMenu(null);
   createWindow();
+  launcher?.win.destroy();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => app.quit());
