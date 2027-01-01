@@ -27,8 +27,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const money = (n: number) => Math.trunc(n).toLocaleString('en-US');
 const icon = (name: string) => `${UI_ART}/icon-${name}.webp`;
-/** The player panel's picture for a tab with the sea's own icons: the original's without its pictures (tools/tycoon-art/sea_ui.py panel-cut). */
-export const SEA_PANEL_BG = (tab: number) => `${UI_ART}/panel-${tab}.webp`;
+
 
 export interface SeaGoodRow { name: string; img: number; n: number; avg: number; cost: number; cls: string; region: string }
 export interface SeaFindRow { id: number; name: string; grade: string; kind: string; region: string; about: string; /** aboard still, or handed in to whom */ state: '船上' | '已報學院' | '已報行會' }

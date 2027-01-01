@@ -7,24 +7,29 @@
 import { ASSETS } from './assets';
 import { decodeImage, releasePic, type Pic } from './decode';
 import { memTier } from './mem-tier';
+import { harborStyle, harborGround, harborMaps } from './coast/terrain';
 
 /** Style ids in the order of the settings; '' is the original ground. */
 export const GROUND_STYLES: { id: string; name: string }[] = [
   { id: '', name: '原版' },
+  { id: harborStyle, name: '港湾' },
   { id: 'ghibli', name: '吉卜力手繪' },
   { id: 'monopoly', name: '休閒桌遊' },
   { id: 'genshin', name: '原神風3D' },
 ];
 const KEY = 'rich4.groundStyle';
 /** The redrawn grounds replace the original: a player who never chose gets this style; 原版 stays selectable. */
-export const DEFAULT_GROUND_STYLE = 'ghibli';
+export const DEFAULT_GROUND_STYLE = harborStyle;
 
 /** The chosen style ('' the original); an explicit choice, 原版 included, is remembered over the default. */
-export function groundStyle(): string {
+export function groundStyle(mapId?: number): string {
+  let style: string = DEFAULT_GROUND_STYLE;
   try {
-    const v = localStorage.getItem(KEY) ?? DEFAULT_GROUND_STYLE;
-    return GROUND_STYLES.some(s => s.id === v) ? v : DEFAULT_GROUND_STYLE;
-  } catch { return DEFAULT_GROUND_STYLE; }
+    const v = localStorage.getItem(KEY);
+    if (v !== null && GROUND_STYLES.some(s => s.id === v)) style = v;
+  } catch { /* storage unavailable */ }
+  // Themed boards keep their previously installed default.
+  return style === harborStyle && mapId !== undefined && !harborMaps.includes(mapId) ? 'ghibli' : style;
 }
 export function setGroundStyle(id: string) {
   try { localStorage.setItem(KEY, id); } catch { /* not kept */ }
@@ -33,9 +38,18 @@ export const groundStyleName = (id: string) => GROUND_STYLES.find(s => s.id === 
 
 interface Index { maps: Record<string, string[]> }
 let index: Promise<Index> | null = null;
-/** Which maps have which styles (ground/index.json); empty when no redrawn grounds are installed. */
+/** Merge the four bundled paintings with any external map packs. */
 export function groundIndex(): Promise<Index> {
-  index ??= fetch(`${ASSETS}/ground/index.json`).then(r => (r.ok ? r.json() as Promise<Index> : { maps: {} }), () => ({ maps: {} }));
+  index ??= fetch(`${ASSETS}/ground/index.json`)
+    .then(r => r.ok ? r.json() as Promise<Index> : { maps:{} })
+    .catch(() => ({maps:{}}))
+    .then(({maps}) => {
+      const merged: Index['maps'] = {...maps};
+      for (const id of harborMaps) {
+        if (harborGround(id)) merged[id] = [...new Set([harborStyle, ...(merged[id] ?? [])])];
+      }
+      return {maps:merged};
+    });
   return index;
 }
 /**
@@ -112,14 +126,20 @@ export class TiledGround {
 
   static async load(mapId: number, style: string): Promise<TiledGround | null> {
     if (!style || !(await groundStylesFor(mapId)).includes(style)) return null;
-    const base = `${ASSETS}/ground/${mapId}/${style}`;
+    const local = style === harborStyle && harborGround(mapId);
+    const base = local ? '' : `${ASSETS}/ground/${mapId}/${style}/`;
     try {
-      const r = await fetch(`${base}/manifest.json`);
-      if (!r.ok) return null;
-      const g = new TiledGround(style, base, await r.json() as Manifest);
+      let manifest: Manifest;
+      if (local) manifest = local;
+      else {
+        const r = await fetch(base + 'manifest.json');
+        if (!r.ok) return null;
+        manifest = await r.json() as Manifest;
+      }
+      const g = new TiledGround(style, base, manifest);
       // The preview is the map's size at 1×; a low-memory device holds it smaller (a 3456 map's is 48 MB at 1×).
       const cap = memTier().previewMax, side = g.m.size > cap ? cap : 0;
-      g.preview = await decodeImage(`${base}/${g.m.preview}`, side ? { w: side, h: side } : undefined, 'ground');
+      g.preview = await decodeImage(base + g.m.preview, side ? { w: side, h: side } : undefined, 'ground');
       g.changed(null);
       return g;
     } catch { return null; }
@@ -268,7 +288,7 @@ export class TiledGround {
   private request(key: string) {
     const [c, r] = key.split('-').map(Number), px = this.px, side = Math.round(this.m.tile * px);
     this.loading.add(key);
-    decodeImage(`${this.base}/${this.m.tiles[r][c]}`, px < this.m.scale ? { w: side, h: side } : undefined, 'ground').then(pic => {
+    decodeImage(this.base + this.m.tiles[r][c], px < this.m.scale ? { w: side, h: side } : undefined, 'ground').then(pic => {
       this.loading.delete(key);
       if (this.disposed) { releasePic(pic); return; }
       this.failed.delete(key);

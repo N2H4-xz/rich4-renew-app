@@ -64,15 +64,17 @@ export function cardBox(g: Game, s: Fx): BoxData | null {
     }
     case 4: case 5: { // 換地卡 / 換屋卡
       const a = Number(d.a), b = Number(d.b), na = lotName(g, a), nb = lotName(g, b);
+      const same = na === nb;
+      const first = same ? '腳下地塊' : na, second = same ? '目標地塊' : nb;
       const owner = (o: number) => (o ? g.name(o - 1) : '無人');
       if (card === 4) {
-        lines.push({ p: Number(d.ownerB) ? Number(d.ownerB) - 1 : undefined, text: `${na}：${owner(Number(d.ownerA))} → ${owner(Number(d.ownerB))}` },
-          { p: Number(d.ownerA) ? Number(d.ownerA) - 1 : undefined, text: `${nb}：${owner(Number(d.ownerB))} → ${owner(Number(d.ownerA))}` });
-        return { ...base, fx: 'card-info', head: `${who}交換了${na}與${nb}的地主`, lines };
+        lines.push({ p: Number(d.ownerB) ? Number(d.ownerB) - 1 : undefined, text: `${first}　${owner(Number(d.ownerA))} → ${owner(Number(d.ownerB))}` },
+          { p: Number(d.ownerA) ? Number(d.ownerA) - 1 : undefined, text: `${second}　${owner(Number(d.ownerB))} → ${owner(Number(d.ownerA))}` });
+        return { ...base, fx: 'card-info', head: same ? `${who}交換了${na}兩塊地的所有權` : `${who}交換了${na}與${nb}的地主`, lines };
       }
-      lines.push({ p: Number(d.ownerA) ? Number(d.ownerA) - 1 : undefined, text: `${na}的房屋：${d.levelA}級 → ${d.levelB}級` },
-        { p: Number(d.ownerB) ? Number(d.ownerB) - 1 : undefined, text: `${nb}的房屋：${d.levelB}級 → ${d.levelA}級` });
-      return { ...base, fx: 'card-info', head: `${who}交換了${na}與${nb}的房屋`, lines };
+      lines.push({ p: Number(d.ownerA) ? Number(d.ownerA) - 1 : undefined, text: `${first}的房屋　${d.levelA}級 → ${d.levelB}級` },
+        { p: Number(d.ownerB) ? Number(d.ownerB) - 1 : undefined, text: `${second}的房屋　${d.levelB}級 → ${d.levelA}級` });
+      return { ...base, fx: 'card-info', head: same ? `${who}交換了${na}兩塊地的房屋` : `${who}交換了${na}與${nb}的房屋`, lines };
     }
     case 9: case 10: { // 天使卡 / 惡魔卡
       const refs = (d.lots as number[]) ?? [], was = (d.was as number[]) ?? [];

@@ -1,0 +1,18 @@
+大富翁4 港湾版　｜　macOS 通用版　｜　v1.4.2-coast.4
+
+安装
+1. 把「大富翁4 港湾版」拖到 Applications（应用程序），拷贝完成后弹出磁盘映像。
+2. 从「应用程序」打开游戏。此版本为本地签名，未经 Apple 公证，macOS 可能阻止首次打开。
+3. 如果已经安装了原项目的大富翁4.app，请保留它。港湾版会尝试读取该应用中的本地素材。也可以在素材选择窗口拖入已解压的 assets 目录、已有的 rich4-assets.tar 或 rich4-1.4.2-windows.zip。保留选中的文件，下次启动会记住位置。
+
+素材需要自行准备。本 DMG 不含上游独立素材包，只安装本应用无法开局。
+游戏设置与存档保存在 ~/Library/Application Support/Rich4-Coast/ 下。更换素材时退出游戏，移走该目录的 assets-path.txt 后重新打开即可重新检测。
+
+联机
+房主选择「派对模式 → 建立房间 → 私享房间」，把房间码发给朋友。
+其他人选择「派对模式 → 进入房间」，输入房间码。
+Windows 和 Mac 玩家都更新到 v1.4.2-coast.4 后重新建房，即可分散出生。联机规则版本为 1.4.2.2。和旧版混玩时沿用原来的随机出生规则。网络服务由上游提供。
+
+源码 https://github.com/N2H4-xz/rich4-renew-app/tree/v1.4.2-coast.4
+上游 https://github.com/iam567/rich4-renew-app
+程序按 GPL-3.0-or-later 发布。原游戏素材不在此授权范围内。

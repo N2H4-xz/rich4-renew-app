@@ -1,11 +1,12 @@
 /**
- * Remote dice (遙控骰子, docs/rules/09 §7.5: Panel#72.0, the 256×55 green tray with the six faces, at (92,300);
- * face i is clickable from x 104 + 40i). Here the tray is a card over the map: the six faces (Panel#72.1-6) as big
- * buttons, the chosen one spins before the answer goes back. Answer: 1..6, or -1 to cancel.
+ * Remote dice (遙控骰子, docs/rules/09 §7.5). The green tray uses the same pip layouts
+ * as the rolling dice. The chosen face spins before returning 1..6 or -1 to cancel.
  */
 import type { Ask } from '../../core/types';
 import { askScreens } from './registry';
 import { audio } from '../audio';
+import { pipPositions } from '../coast/dice';
+import { remoteTray } from '../coast/remote-tray';
 import { face } from './place-scene';
 import './remote-dice.css';
 
@@ -18,23 +19,39 @@ askScreens['choose:remote-dice'] = (ctx, ask) => {
     const ov = document.createElement('div');
     ov.className = 'rd-ov';
     const dice = [1, 2, 3, 4, 5, 6].map(n => {
-      const f = ctx.bank.art('Panel', 72, n);
-      return `<button class="rd-die" data-v="${n}" style="--i:${n - 1}" aria-label="${n}">${f ? `<img src="${f.src}" alt="">` : `<b>${n}</b>`}</button>`;
+      const pips = pipPositions[n].map(k =>
+        `<i style="grid-area:${Math.floor(k/3)+1} / ${k%3+1}"></i>`).join('');
+      return `<button class="rd-die" data-v="${n}" style="--i:${n-1}" aria-label="${n}">
+        <span class="rd-ivory" aria-hidden="true">${pips}</span></button>`;
     }).join('');
     ov.innerHTML = `<div class="rd-card">
       <div class="rd-ribbon">${p ? `<span class="rd-face">${face(ctx, p.character)}</span>` : ''}遙控骰子</div>
       <div class="rd-text">選擇要擲出的點數</div>
       <div class="rd-tray">${dice}</div>
-      <button class="candy ghost rd-cancel">取消</button></div>`;
+      <div class="rd-actions">
+        <button class="candy ghost rd-cancel">取消</button>
+        <b class="rd-name">遙控骰子</b>
+        <button class="candy rd-look">看棋盤</button>
+      </div></div>
+      <button class="candy rd-return">返回選點</button>`;
     let done = false;
     const finish = (v: number) => {
       if (done) return;
       done = true;
+      ro.disconnect();
       ov.classList.add('out');
       setTimeout(() => { ov.remove(); resolve(v); }, v > 0 ? 420 : 160);
     };
     ov.addEventListener('click', e => {
+      if (done) return;
       const t = e.target as HTMLElement, b = t.closest<HTMLElement>('.rd-die');
+      // Peeking stays inside this one unanswered question. No tool is consumed.
+      if (ov.classList.contains('rd-peek') || t.closest('.rd-look')) {
+        const peek = ov.classList.toggle('rd-peek');
+        const focus = ov.querySelector<HTMLButtonElement>(peek ? '.rd-return' : '.rd-look');
+        focus?.focus({ preventScroll: true });
+        return;
+      }
       if (b) { audio.ui('yes'); b.classList.add('pick'); finish(Number(b.dataset.v)); return; }
       if (t.closest('.rd-cancel') || t === ov) { audio.ui('no'); finish(-1); }
     });
@@ -47,19 +64,18 @@ askScreens['choose:remote-dice'] = (ctx, ask) => {
       if (!ov.isConnected) { ro.disconnect(); return; }
       const os = getComputedStyle(ov);
       const W = ov.clientWidth - parseFloat(os.paddingLeft) - parseFloat(os.paddingRight);
-      const H = ov.clientHeight - parseFloat(os.paddingTop) - parseFloat(os.paddingBottom) - 26; // the ribbon over the top
+      const H = ov.clientHeight - parseFloat(os.paddingTop) - parseFloat(os.paddingBottom);
+      ov.classList.toggle('rd-compact', H < 330 || W < 620);
+      ov.classList.toggle('rd-small', W < 336);
       if (W <= 0 || H <= 0) return;
       const PROBE = 60;
       tray.style.setProperty('--cols', '3'); tray.style.setProperty('--d', `${PROBE}px`);
       const gap = parseFloat(getComputedStyle(tray).columnGap) || 0;
       const chromeW = card.offsetWidth - (3 * PROBE + 2 * gap), chromeH = card.offsetHeight - (2 * PROBE + gap);
-      let best = { cols: 3, d: 0 };
-      for (const [cols, rows] of [[3, 2], [6, 1]]) {
-        const d = Math.min((W - chromeW - gap * (cols - 1)) / cols, (H - chromeH - gap * (rows - 1)) / rows, 116);
-        if (d > best.d + 4) best = { cols, d };
-      }
-      tray.style.setProperty('--cols', String(best.cols));
-      tray.style.setProperty('--d', `${Math.max(30, Math.floor(best.d))}px`);
+      const fit = remoteTray(W, H, chromeW, chromeH, gap);
+      ov.classList.toggle('rd-side', fit.side);
+      tray.style.setProperty('--cols', String(fit.cols));
+      tray.style.setProperty('--d', `${fit.size}px`);
     };
     const ro = new ResizeObserver(fit);
     ro.observe(ov);

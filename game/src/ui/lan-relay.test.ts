@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,10 @@ import { fileURLToPath } from 'node:url';
 vi.mock('peerjs', () => import('./peerjs-mock'));
 
 import { pack } from '../core/date';
+import { Game } from '../core/game';
+import { parseBoard } from '../core/board';
+import { loadGame, saveGame } from '../core/save';
+import { partyVersion, refuseLate } from './party-version';
 import { netConfig } from './net-peer';
 import { Room, startMsg } from './party-net';
 import type { RelayPeer } from './relay-peer';
@@ -35,6 +39,52 @@ describe.skipIf(!have)('局域網房間 (the PC version\'s server)', () => {
     vi.stubGlobal('window', globalThis);
   });
   afterAll(() => { lan?.stop(); rmSync(dir, { recursive: true, force: true }); netConfig.relays = []; netConfig.lan = false; });
+
+  const Taiwan = fileURLToPath(new URL('../../public/assets/maps/map-0.json', import.meta.url));
+  it.skipIf(!existsSync(Taiwan)).each([2, 4, 8, 'mixed'] as const)('agrees on first landings and game state over LAN (%s)', async size => {
+    netConfig.relays = [`ws://127.0.0.1:${lan.port}`]; netConfig.lan = true;
+    const mixed = size === 'mixed';
+    const version = partyVersion();
+    expect(version).toBe('1.4.2.2');
+    expect(refuseLate(version!, '1.4.2.1')).toBeTruthy();
+    const rooms = Array.from({ length: mixed ? 2 : size }, (_, character) =>
+      new Room({ name: 'p' + character, character }, mixed && character === 1 ? '1.4.2.1' : version));
+    const host = rooms[0];
+    try {
+      const code = await host.create('0', false);
+      for (const guest of rooms.slice(1)) await guest.join(code);
+      await until(() => host.members.length === rooms.length);
+      host.start(startMsg(host, 4, pack(2027, 1, 1), 2288740293));
+      await until(() => rooms.every(r => !!r.started));
+      const raw = readFileSync(Taiwan, 'utf8');
+      const states = rooms.map(r => {
+        const settings = r.started!.settings;
+        expect(settings.level).toBe(mixed ? '1.4.2.1' : version);
+        const game = new Game(settings, parseBoard(JSON.parse(raw)));
+        for (const p of game.players) p.autopilot = true;
+        const run = game.run(), drops: number[] = [];
+        let answer: number | undefined;
+        for (let i = 0; i < 5000 && game.daysElapsed < 3; i++) {
+          const step = run.next(answer);
+          if (step.done) break;
+          const s = step.value;
+          answer = 'ask' in s ? 0 : undefined;
+          if (s.t !== 'airdrop') continue;
+          drops.push(s.node);
+          expect(game.players[s.p].landingNode).toBe(mixed ? undefined : s.node);
+          if (drops.length === 2) {
+            const copy = loadGame(saveGame(game));
+            expect(copy.players.map(p => p.landingNode)).toEqual(game.players.map(p => p.landingNode));
+          }
+        }
+        expect(game.daysElapsed).toBe(3);
+        expect(drops).toHaveLength(settings.players.length);
+        if (!mixed) expect(new Set(drops).size).toBe(drops.length);
+        return JSON.stringify({ drops, save: { ...saveGame(game), savedAt: 0 } });
+      });
+      expect(new Set(states).size).toBe(1);
+    } finally { for (const room of rooms) room.close(); }
+  });
 
   it('a browser gets only how to join with the app (never the game); the rooms are listed for the app\'s search', async () => {
     const base = `http://127.0.0.1:${lan.port}`;

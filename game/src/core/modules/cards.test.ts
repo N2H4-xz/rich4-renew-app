@@ -6,7 +6,7 @@ import { pack } from '../date';
 import type { Flow } from '../flow';
 import { Game } from '../game';
 import type { Answer, Ask, GameEvent, GameSettings, PickSpot } from '../types';
-import { CARDS, HAND_LIMIT, REMAKE_SUPPLY } from './cards';
+import { CARDS, HAND_LIMIT, deckSupply, hellSupply } from './cards';
 
 const mapFile = (id: number) => fileURLToPath(new URL(`../../../../editor/site/assets/map-${id}.json`, import.meta.url));
 const haveMaps = existsSync(mapFile(1));
@@ -62,8 +62,16 @@ describe('card table', () => {
   it('has 30 cards and 100 copies', () => {
     expect(CARDS).toHaveLength(30);
     expect(CARDS.reduce((s, c) => s + c.supply, 0)).toBe(100);
-    expect(CARDS.reduce((s, c) => s + (REMAKE_SUPPLY[c.id] ?? c.supply), 0)).toBe(102); // the remake's copies (04 §1)
     expect(CARDS.filter(c => c.passive).map(c => c.id)).toEqual([18, 19, 20, 21]);
+  });
+  it('starts with one 均富卡 and keeps all other card weights, including four 改建卡', () => {
+    const current = deckSupply(false);
+    expect(current.reduce((s, n) => s + n, 0)).toBe(101);
+    expect(current[0]).toBe(1);
+    expect(current[6]).toBe(4);
+    expect(hellSupply(4)[0]).toBe(1);
+    expect(deckSupply(false, '1.4.2.1')).toEqual(current);
+    expect(deckSupply(false, '1.4.2')).toEqual([2, ...current.slice(1)]);
   });
 });
 
@@ -476,8 +484,11 @@ describe.skipIf(!haveMaps)('cards', () => {
       expect(p.god).toBe(0);
       const near = g.board.nodes.find(n => n.id !== p.node && n.adjacent.some(Boolean) && Math.hypot(n.x - at.x, n.y - at.y) < 200)!;
       Object.assign(g.objects.slots[2], { node: near.id });
-      drive(g.cards.humanUse(p), script(a => (a.t === 'choose' ? 0 : null)));
-      expect(p.cards).not.toContain(23); // (the fortune god then hands out a card)
+      const { events } = drive(g.cards.humanUse(p), script(a => (a.t === 'choose' ? 0 : null)));
+      // The god may draw the very 請神符 that just went back into the pool.
+      const gift = events.find(e => e.t === 'fx' && e.kind === 'card-received');
+      expect(gift?.t === 'fx' && gift.data?.card).toBeGreaterThan(0);
+      expect(p.cards).toEqual([gift?.t === 'fx' && gift.data?.card]);
       expect(p.god).toBe(3);
     });
   });

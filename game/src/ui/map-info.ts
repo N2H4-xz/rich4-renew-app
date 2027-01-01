@@ -10,6 +10,7 @@
 import { CQ_FAC_NAMES, CQ_MAP } from '../core/chongqing';
 import type { Game } from '../core/game';
 import { eventName } from '../core/game';
+import { companyLabel } from './coast/stock-copy';
 import { OBJECT_NAMES } from '../core/modules/objects';
 import { toolDef } from '../core/modules/tools';
 import { nodeById } from '../core/board';
@@ -147,7 +148,7 @@ function find(game: Game, at: Pt, actorPos: (id: number) => Pt | undefined): { p
     return { pos: f, lines: lines.filter(Boolean) };
   }
   const c = near(b.companies, 44);
-  if (c) return { pos: c, lines: [who(c.controller), c.name, `餘股:${c.freeShares}`].filter(Boolean) };
+  if (c) return { pos: c, lines: [who(c.controller), companyLabel(b.mapId, c.name), `餘股:${c.freeShares}`].filter(Boolean) };
   // Scenery by its own name, else its piece's (an editor-made map's); scenery with neither is passed over.
   const sc = near(b.landscapes.map(s => ({ x: s.x, y: s.y, name: s.name.trim() || pieceName(s.resource + 38) })).filter(s => s.name), 40);
   if (sc) return { pos: sc, lines: [sc.name] };

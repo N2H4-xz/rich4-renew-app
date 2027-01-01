@@ -4,6 +4,9 @@
  * redrawn portraits and art; text is real text.
  */
 import { CQ_FAC_NAMES, CQ_MAP } from '../core/chongqing';
+import { icon, toolArtwork } from './coast/icons';
+import { stayNotice, type StaySubject } from './coast/stay-camera';
+import { stockMessage } from './coast/stock-copy';
 import { CHARACTERS, playerName } from '../core/characters';
 import type { Game } from '../core/game';
 import type { Ask } from '../core/types';
@@ -94,10 +97,11 @@ export class Hud {
   private fullLayer: HTMLElement | null = null;
 
   /**
-   * Questions still waiting for their answer that another box covered (a tap on the toolbar's 「請在自己的回合使用」,
-   * 查詢 …): shown again when that box closes. Only questions (`data-keep`) wait here; a notice is gone once covered.
+   * Questions still waiting for their answer that another box covered (a tap on 查詢,
+   * for example) come back when it closes. Only questions (data-keep) wait here.
    */
   private under: { node: HTMLElement; full: boolean }[] = [];
+  private staySubjects = new WeakMap<HTMLElement, () => StaySubject>();
   private shown(): { node: HTMLElement; full: boolean } | null {
     const a = this.layer.firstElementChild as HTMLElement | null;
     if (a) return { node: a, full: false };
@@ -107,6 +111,10 @@ export class Hud {
 
   /** While a question builds its boxes (ask): every box shown, so its answer closes whichever is up. */
   private collect: HTMLElement[] | null = null;
+
+  hasQuestion(): boolean {
+    return !!this.shown()?.node.dataset.keep || this.under.length > 0;
+  }
   /** Closes the first of `nodes` on screen; those covered are forgotten (answered: they do not come back). */
   private hideAny(nodes: HTMLElement[]) {
     const up = nodes.find(n => n.parentElement === this.layer || (!!this.fullLayer && n.parentElement === this.fullLayer));
@@ -131,7 +139,8 @@ export class Hud {
     // A long title stays on its ribbon's one line, smaller rather than wider than the dialog.
     shrinkText(node, ':scope > .ribbon', 12);
     requestAnimationFrame(() => {
-      if (target !== this.layer) { this.onModal(null); return; }
+      if (node.parentElement !== target) return;
+      if (target !== this.layer || this.staySubjects.has(node)) { this.onModal(null); return; }
       const box = node.getBoundingClientRect(), area = this.area.getBoundingClientRect();
       this.onModal(area.height ? (box.top - area.top) / area.height : null);
     });
@@ -148,11 +157,19 @@ export class Hud {
     if (!node || !this.layer.classList.contains('show')) return;
     node.style.marginBottom = '';
     const H = this.layer.clientHeight, pad = parseFloat(getComputedStyle(this.layer).paddingBottom) || 0;
+    if (this.staySubjects.has(node)) node.classList.toggle('compact-stay', this.layer.clientWidth < 500 || H < 500);
     // Only a box the layer has put at its bottom. Told by where the box is, not by the layer's computed align-items:
     // Chrome 158 reports that as "flow-end" where it said "flex-end", and with the name compared no box was lifted
     // at all there (the user 2026-12-06, full screen on a Mac: 「怎麼那個選擇框還這麼靠下」).
     // (Laid-out offsets, not getBoundingClientRect: the box is still popping in, scaled, when this runs.)
     if (Math.abs(H - pad - (node.offsetTop + node.offsetHeight)) > 2) return;
+    const subject = this.staySubjects.get(node);
+    if (subject) {
+      const pos = stayNotice(this.layer.clientWidth, H, node.offsetWidth, node.offsetHeight, pad, subject());
+      node.style.left = Math.round(pos.dx) + 'px';
+      node.style.marginBottom = Math.max(0, Math.round(H - pad - node.offsetHeight - pos.top)) + 'px';
+      return;
+    }
     const lift = Math.round(H * (1 - (node.classList.contains('ask') ? ASK_AT : 2 / 3)) - node.offsetHeight / 2 - pad);
     if (lift > 0) node.style.marginBottom = `${lift}px`;
   }
@@ -214,6 +231,7 @@ export class Hud {
       const { W, H } = this.room(box);
       if (W <= 0 || H <= 0) return;
       box.classList.add('card-grid');
+      box.classList.remove('fitted');
       const short = H < W * 0.75;
       box.classList.toggle('short', short);
       if (cancel && cancelRow) {
@@ -258,6 +276,7 @@ export class Hud {
       const h = Math.max(24, Math.floor(best.h));
       set(h, best.cols);
       row.style.setProperty('--fs', `${Math.max(10, best.fs).toFixed(1)}px`);
+      box.classList.add('fitted');
       this.shrink(box, H);
     };
     const ro = new ResizeObserver(fit);
@@ -392,8 +411,10 @@ export class Hud {
   }
 
   /** The message box: a notice that closes by itself (default 1500 ms); the original's voiced lines speak. */
-  flash(text: string, ms = 1500): Promise<void> {
-    return this.hold(el('div', 'msg', `<div class="msg-text">${lines(text)}</div>`), ms, voiceOf(text));
+  flash(text: string, ms = 1500, subject?: () => StaySubject): Promise<void> {
+    const node = el('div', 'msg', `<div class="msg-text">${lines(stockMessage(text))}</div>`);
+    if (subject) this.staySubjects.set(node, subject);
+    return this.hold(node, ms, voiceOf(text));
   }
 
   /**
@@ -513,9 +534,23 @@ export class Hud {
         return b;
       };
       if (a.t === 'yesno') {
-        box.innerHTML = `${head(playerName(who))}<div class="msg-text">${lines(a.text)}</div>`;
+        const parts = a.text.split('\n\n');
+        // Leave special map prompts (extra conditions, chips, etc.) intact.
+        const upgrade = a.kind === 'upgrade-land' || a.kind === 'upgrade-facility';
+        const deed = (upgrade || a.kind === 'buy-land' || a.kind === 'buy-facility') &&
+          a.price !== undefined && parts.length === 3 && /^(升級)?費用:\d+元$/.test(parts[1]) &&
+          !this.shell?.matches('.theme-cn, .theme-jq');
+        if (deed) {
+          box.classList.add('deed');
+          const art = a.kind.endsWith('facility') ? 'factory' : 'land';
+          box.innerHTML = `${head(playerName(who))}<div class="deed-main">
+            <i>${icon(art)}</i><div><strong>${esc(parts[0])}</strong>
+            <div>${upgrade ? '升級費用' : '費用'} <b>${money(a.price!)} 元</b></div></div>
+          </div><div class="msg-text">${lines(parts[2])}</div>`;
+        } else box.innerHTML = `${head(playerName(who))}<div class="msg-text">${lines(a.text)}</div>`;
         row.className = 'choices yesno';
-        button('YES 是', true, 'yes'); button('NO 否', false, 'no');
+        button(deed ? (upgrade ? '升級' : '買下') : 'YES 是', true, 'yes');
+        button(deed ? '放棄' : 'NO 否', false, 'no');
       } else if (a.t === 'facility-type') {
         // One row of the five facilities, each shown by its icon from the original's strip Data#517.4 (355×83,
         // the icons' boxes below; the HD strip is a full redesign of the five icons at the same places).
@@ -542,8 +577,12 @@ export class Hud {
         box.innerHTML = `${head(a.title)}${a.text ? `<div class="msg-text small">${lines(a.text)}</div>` : ''}`;
         row.className = `choices tiles ${a.layout}`;
         for (const o of a.options) {
-          const pic = o.icon ? this.bank.art(o.icon.archive, o.icon.id, o.icon.frame ?? 0) : null;
-          const b = button(`<span class="tile-pic">${pic ? `<img src="${pic.src}" alt="">` : ''}</span><span class="tile-name">${esc(o.label)}</span>${o.hint ? `<span class="tile-hint">${shortHtml(o.hint)}</span>` : ''}${o.detail && a.layout === 'tiles' ? `<span class="tile-count">${esc(o.detail)}</span>` : ''}${o.detail && a.layout === 'lab' ? `<span class="tile-need">${esc(o.detail.replace(/^需(?:要研究所)?\s*(\d+)\s*級$/, '需$1級'))}</span>` : ''}${o.detail && a.layout === 'faces' ? `<span class="tile-where">${esc(o.detail)}</span>` : ''}${o.badge ? `<span class="tile-badge">${esc(o.badge)}</span>` : ''}`, o.value, 'tile', o.disabled);
+          const art = o.icon;
+          const toy = art?.archive === 'Panel' && art.id === 11 && !this.shell?.matches('.theme-cn, .theme-jq')
+            ? toolArtwork(art.frame ?? 0) : '';
+          const pic = !toy && art ? this.bank.art(art.archive, art.id, art.frame ?? 0) : null;
+          const picture = toy || (pic ? `<img src="${pic.src}" alt="">` : '');
+          const b = button(`<span class="tile-pic">${picture}</span><span class="tile-name">${esc(o.label)}</span>${o.hint ? `<span class="tile-hint">${shortHtml(o.hint)}</span>` : ''}${o.detail && a.layout === 'tiles' ? `<span class="tile-count">${esc(o.detail)}</span>` : ''}${o.detail && a.layout === 'lab' ? `<span class="tile-need">${esc(o.detail.replace(/^需(?:要研究所)?\s*(\d+)\s*級$/, '需$1級'))}</span>` : ''}${o.detail && a.layout === 'faces' ? `<span class="tile-where">${esc(o.detail)}</span>` : ''}${o.badge ? `<span class="tile-badge">${esc(o.badge)}</span>` : ''}`, o.value, 'tile', o.disabled);
           if (o.detail) b.title = o.detail;
           // A tool: what it does on hover (title) and on a touch long-press (a bubble over the grid, the tap not taken).
           if (a.layout === 'tiles' && itemText(o.value)) { b.title = `${o.label}：${itemText(o.value)}`; this.longInfo(b, box, `${o.label}：${itemText(o.value)}`); }

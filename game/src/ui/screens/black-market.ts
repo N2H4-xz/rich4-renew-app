@@ -6,7 +6,8 @@ import './black-market.css';
 import { playerName } from '../../core/characters';
 import { format } from '../../core/date';
 import { cardDef } from '../../core/modules/cards';
-import { TOOLS } from '../../core/modules/tools';
+import { MAX_HELD } from '../../core/modules/tools';
+import { itemShort } from './item-text';
 import type { Listing } from '../../core/modules/blackmarket';
 import { askScreens, fxScreens } from './registry';
 import { audio, Sfx, Theme } from '../audio';
@@ -37,7 +38,7 @@ askScreens['black-market'] = (ctx, ask) => new Promise(resolve => {
     return `<div class="bm-lot"><b>${lot?.name ?? ''}</b><span>${LAND_STAGES[lot?.level ?? 0]}</span></div>`;
   };
   const detail = (l: Listing): string => {
-    if (l.kind === 'tool') return `${TOOLS[l.id - 1]?.name ?? ''}　持有 ${p.tools[l.id - 1]}/9`;
+    if (l.kind === 'tool') return itemShort(l.id).replace(/\n/g, '');
     if (l.kind === 'card') return cardDef(l.id)?.text ?? '';
     const lot = g.board.lands[l.id - 1];
     return `${months}個月沒人買的土地　原價 ${money((lot?.price ?? 0) * g.priceIndex)}`;
@@ -47,7 +48,7 @@ askScreens['black-market'] = (ctx, ask) => new Promise(resolve => {
     const items = bm.listings.map((l, i) => {
       const why = bm.blocked(p, l);
       return `<div class="bm-item ${l.kind}${why ? ' off' : ''}">
-        <div class="bm-tag">${l.kind === 'tool' ? '道具' : l.kind === 'card' ? '卡片' : '土地'}</div>
+        <div class="bm-tag">${l.kind === 'tool' ? `道具 · 持有 ${p.tools[l.id - 1]}/${MAX_HELD}` : l.kind === 'card' ? '卡片' : '土地'}</div>
         <div class="bm-pic">${picture(l)}</div>
         <div class="bm-name">${bm.name(l)}</div>
         <div class="bm-desc">${phrases(detail(l))}</div>

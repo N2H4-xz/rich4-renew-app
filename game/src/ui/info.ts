@@ -4,6 +4,7 @@
  */
 import { CQ_FAC_NAMES, CQ_MAP } from '../core/chongqing';
 import { plotRules } from '../core/plots';
+import { facilityAsset, landAsset } from './coast/property-value';
 import { CHARACTERS, playerName } from '../core/characters';
 import { day, month, year } from '../core/date';
 import type { Game } from '../core/game';
@@ -11,6 +12,7 @@ import { TOOLS, TYCOON_TOOLS } from '../core/modules/tools';
 import { itemIconSrc, itemText } from './screens/item-text';
 import { cardName, handStacks, stackOf } from '../core/modules/cards';
 import type { SpriteBank } from './sprites';
+import type { StatusStrip } from './status-strip';
 import { tycoon } from './tycoon';
 import { chipMode } from './finale';
 import { shrinkText } from './text';
@@ -28,9 +30,12 @@ export class InfoScreen {
   private who: number;
   private page = 0;
   private filter = 0;
+  private previous = '';
+  private amounts: string[] = [];
+  private selection?: { kind: 'card' | 'tool'; id: number };
 
   /** `who`: the player shown first (else the one whose turn it is). */
-  constructor(readonly game: Game, readonly bank: SpriteBank, who?: number) {
+  constructor(readonly game: Game, readonly bank: SpriteBank, who?: number, private readonly status?: Pick<StatusStrip, 'active'>) {
     this.who = who ?? (game.isPlayerId(game.current) ? game.current : Math.max(0, game.players.findIndex(q => q.human)));
     this.el = document.createElement('div');
     this.el.className = 'info';
@@ -38,22 +43,41 @@ export class InfoScreen {
       // A tool or card: what it does, in the line under the lists.
       const item = (e.target as HTMLElement).closest<HTMLElement>('[data-tool],[data-card]');
       if (item) {
-        const tip = this.el.querySelector<HTMLElement>('.info-tip');
-        const card = item.dataset.card !== undefined, id = Number(card ? item.dataset.card : item.dataset.tool);
-        if (tip) tip.textContent = `${item.title}：${itemText(id, card)}`;
+        const kind = item.dataset.card !== undefined ? 'card' : 'tool';
+        this.selection = { kind, id: Number(item.dataset[kind]) };
+        this.showItem();
+        this.fit();
         return;
       }
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-who],[data-page],[data-filter],[data-sheet]');
       if (!t) return;
+      if (t.dataset.who && Number(t.dataset.who) !== this.who) this.selection = undefined;
       if (t.dataset.who) this.who = Number(t.dataset.who);
       if (t.dataset.page) this.page = Number(t.dataset.page);
       if (t.dataset.filter) this.filter = Number(t.dataset.filter);
-      if (t.dataset.who || t.dataset.page || t.dataset.filter) this.sheet = 0;
-      if (t.dataset.sheet) this.sheet = Math.max(0, this.sheet + Number(t.dataset.sheet));
-      this.render();
+      if (t.dataset.sheet) {
+        this.sheet = Math.max(0, this.sheet + Number(t.dataset.sheet));
+        this.fit();
+        return;
+      }
+      this.sheet = 0;
+      this.render(true);
     });
     this.render();
     new ResizeObserver(() => this.fit()).observe(this.el);
+  }
+
+  /** Keep the player's selected item across balance updates, but never show
+   * its description once the player has spent or lost the item. */
+  private showItem() {
+    const tip = this.el.querySelector<HTMLElement>('.info-tip');
+    if (!tip || !this.selection) return;
+    const {kind, id} = this.selection;
+    const chosen = this.el.querySelector<HTMLElement>(`[data-${kind}="${id}"]`);
+    this.el.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+    if (!chosen) { this.selection = undefined; return; }
+    chosen.setAttribute('aria-pressed', 'true');
+    tip.textContent = `${chosen.title}：${itemText(id, kind === 'card')}`;
   }
 
   /** Which page of a long list (地產 / 股票) is shown: everything is on one page, a long list in pages (‹ 1/3 ›). */
@@ -110,7 +134,7 @@ export class InfoScreen {
     inner.style.zoom = String(Math.max(0.6, room / inner.offsetHeight));
   }
 
-  render() {
+  render(refit = false) {
     const g = this.game, p = g.players[this.who], ch = CHARACTERS[p.character];
     const face = this.bank.art('Data', 2, p.character);
     const god = g.objects.godName(p), godSlot = p.god ? g.objects.slots[p.god - 1] : undefined;
@@ -131,36 +155,65 @@ export class InfoScreen {
       ${w ? `<div class="info-where">${w.whereText(p)}</div>${w.overlordTitles(p).map(t => `<div class="info-where overlord">${t}</div>`).join('')}${p.human && w.fallen.some(x => x.title) ? `<div class="info-where gold">${w.fallen.filter(x => x.title).slice(-1)[0].title}</div>` : ''}` : ''}
       ${god ? `<div class="info-god">${godArt ? `<img src="${godArt.src}" alt="">` : ''}<span>${god}</span><small>${godSlot?.life ?? 0}天</small>${godSlot && g.rules?.godNote ? `<small class="info-god-note">${g.rules.godNote(godSlot.type).replace(/^：/, '賭場')}</small>` : ''}</div>` : ''}
       ${PAGES.map((t, i) => `<button class="info-page${i === this.page ? ' on' : ''}" data-page="${i}">${t}</button>`).join('')}</div>`;
-    const body = this.page === 0 ? this.assets() : this.page === 1 ? this.property() : this.stocks();
-    this.el.innerHTML = `<div class="info-tabs">${tabs}</div><div class="info-main">${side}<div class="info-body"><div class="info-inner">${body}</div></div></div>`;
+    const amounts: string[] = [];
+    const body = this.page === 0 ? this.assets(amounts) : this.page === 1 ? this.property() : this.stocks();
+    const markup = `<div class="info-tabs">${tabs}</div><div class="info-main">${side}<div class="info-body"><div class="info-inner">${body}</div></div></div>`;
+    // Live updates may arrive between pointer-down and click. Keep unchanged
+    // rows and the selected page in place while the other players act.
+    const replace = markup !== this.previous;
+    if (!replace && !refit && amounts.every((value,i) => value === this.amounts[i])) return;
+    if (replace) {
+      this.previous = markup;
+      const focused = document.activeElement;
+      const refocus = focused instanceof HTMLElement && this.el.contains(focused) &&
+        focused.matches('[data-card],[data-tool]') && this.selection;
+      this.el.innerHTML = markup;
+      this.showItem();
+      if (refocus) this.el.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({preventScroll:true});
+    }
+    this.el.querySelectorAll<HTMLElement>('.info-cell > b').forEach((node,i) => {
+      if (replace || this.amounts[i] !== amounts[i]) node.textContent = amounts[i];
+    });
+    this.amounts = amounts;
     this.fit();
     // again once 简体 (lang.ts) has rewritten the new text, which can change its widths
     requestAnimationFrame(() => this.fit());
   }
 
   /** 資產: cash, deposit, loan, total; stock value, points, insurance, companies; property counts; tools; cards. */
-  private assets(): string {
+  private assets(amounts: string[]): string {
     const g = this.game, p = g.players[this.who], me = this.who + 1;
     // Every city's properties and the nationwide market in 大富豪模式 (one board and market otherwise).
     const boards = g.boards();
     const lands = boards.flatMap(b => b.lands.filter(l => l.owner === me)), facs = boards.flatMap(b => b.facilities.filter(f => f.owner === me));
     const stockValue = g.markets().reduce((v, m) => m.holdingsValue(v, p) + m.positionsValue(p), 0);
     const companies = boards.reduce((n, b) => n + b.companies.filter(c => c.controller === me).length, 0);
-    const cell = (label: string, value: string) => `<div class="info-cell"><span>${label}</span><b>${value}</b></div>`;
+    const cell = (label: string, value: string) => {
+      amounts.push(value);
+      return `<div class="info-cell"><span>${label}</span><b></b></div>`;
+    };
     // Every tool the player holds: the original 13, 大富豪模式's 14–16, the map's own (歌舞伎町 17, 18).
     const tools = [...TOOLS, ...(g.world ? TYCOON_TOOLS : []), ...(g.rules?.extraTools ?? [])].filter(t => p.tools[t.id - 1] > 0).map(t => {
       const src = itemIconSrc(this.bank, t.id);
-      return `<span class="info-tool" data-tool="${t.id}" title="${t.name}">${src ? `<img src="${src}" alt="">` : t.name}<b>×${p.tools[t.id - 1]}</b></span>`;
+      return `<button type="button" class="info-tool" aria-pressed="false" aria-label="${t.name} ×${p.tools[t.id - 1]}" data-tool="${t.id}" title="${t.name}">${src ? `<img src="${src}" alt="">` : t.name}<b>×${p.tools[t.id - 1]}</b></button>`;
     }).join('') || '<span class="info-none">沒有道具</span>';
     // 大富豪模式: a slot holds up to 3 of a card (「停留卡×3」).
-    const cards = handStacks(p.cards, stackOf(g)).map(st => `<span class="info-card" data-card="${st.id}" title="${cardName(st.id)}">${cardName(st.id)}${st.n > 1 ? `<b>×${st.n}</b>` : ''}</span>`).join('') || '<span class="info-none">沒有卡片</span>';
+    const cards = handStacks(p.cards, stackOf(g)).map(st => `<button type="button" class="info-card" aria-pressed="false" data-card="${st.id}" title="${cardName(st.id)}">${cardName(st.id)}${st.n > 1 ? `<b>×${st.n}</b>` : ''}</button>`).join('') || '<span class="info-none">沒有卡片</span>';
     // Two blocks (the figures; 道具 and 卡片): on a small screen that cannot hold both, one at a time (fit()).
-    return `<div class="info-blk"><div class="info-grid">
+    const active = this.status?.active.filter(t => t.p === p.id) ?? [];
+    const insurance = active.find(t => t.key.endsWith(':insurance'))?.left ?? (p.insurance & 0x7f);
+    const prefix = g.name(p.id) + ' ';
+    const notes = active.filter(t => !t.key.endsWith(':insurance') && !t.key.endsWith(':god')).map(t => {
+      const title = t.text.startsWith(prefix) ? t.text.slice(prefix.length) : t.text;
+      const label = title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return `<span>${label} <b>還剩${t.left}${t.unit}</b></span>`;
+    }).join('');
+    return `<div class="info-blk">${notes ? `<div class="info-states">${notes}</div>` : ''}<div class="info-grid">
         ${chipMode() ? `${cell('籌碼', money(p.cash))}${cell('點券', String(p.points))}
-        ${cell('總資產', money(g.wealth(p)))}${cell('保險', `${p.insurance & 0x7f}天`)}`
+        ${cell('總資產', money(g.wealth(p)))}${cell('保險', `${insurance}天`)}`
         : `${cell('現金', money(p.cash))}${cell('股票', money(stockValue))}
         ${cell('存款', money(p.bank))}${cell('點券', String(p.points))}
-        ${cell('貸款', money(p.loan))}${cell('保險', `${p.insurance & 0x7f}天`)}
+        ${cell('貸款', money(p.loan))}${cell('保險', `${insurance}天`)}
         ${cell('總資產', money(g.wealth(p)))}${cell('企業', `×${companies}`)}`}
       </div>
       <div class="info-grid four">
@@ -168,7 +221,7 @@ export class InfoScreen {
         ${cell('房屋', `×${lands.filter(l => l.level && !l.chain).length}`)}${cell('設施', `×${facs.filter(f => f.level).length}`)}
       </div></div>
       <div class="info-blk"><h4>道具</h4><div class="info-tools">${tools}</div>
-      <h4>卡片</h4><div class="info-cards">${cards}</div><div class="info-tip">點一下道具或卡片看用途</div></div><div class="info-pager" hidden></div>`;
+      <h4>卡片</h4><div class="info-cards">${cards}</div><div class="info-tip" role="status" aria-atomic="true">點一下道具或卡片看用途</div></div><div class="info-pager" hidden></div>`;
   }
 
   /** 地產: the owned lots and plots, filtered as in the original. */
@@ -187,7 +240,7 @@ export class InfoScreen {
         if (this.filter === 3 && (!l.level || l.chain)) continue;
         if (this.filter === 4 && !l.chain) continue;
         rows.push({
-          name: l.name, stage: l.chain ? '連鎖店' : LAND_STAGES[l.level], price: (l.price + l.level * l.perLevel) * F,
+          name: l.name, stage: l.chain ? '連鎖店' : LAND_STAGES[l.level], price: landAsset(l),
           fee: l.chain ? 2000 * F : l.tolls[l.level] * F, lease: lease(l.expire), facility: false,
         });
       }
@@ -198,17 +251,19 @@ export class InfoScreen {
         rows.push({
           name: f.name, stage: f.level ? `${(this.game.settings.mapId === CQ_MAP ? CQ_FAC_NAMES[f.type] : this.game.rules?.facilityNames?.[f.type]) ?? FACILITY_TYPES[f.type]}${f.level > 1 ? ` ${f.level}級` : ''}` : '空　地',
           // (a hall on a player's map, core/plots.ts: what a visitor may win there at most, as 大富翁城's list shows)
-          price: f.price * F, fee: f.level && f.type >= 5 && f.type <= 9 && plotRules(this.game) ? plotRules(this.game)!.cap(f.level) : (f.fees[f.level] ?? 0) * F, lease: lease(f.expire), facility: true,
+          price: facilityAsset(f, g.rules?.facilityWorth?.(f)), fee: f.level && f.type >= 5 && f.type <= 9 && plotRules(this.game) ? plotRules(this.game)!.cap(f.level) : (f.fees[f.level] ?? 0) * F, lease: lease(f.expire), facility: true,
         });
       }
     }
     if (w && rows.length > start) rows.splice(start, 0, { name: w.cityName(ci), stage: '', price: -1, fee: 0, lease: '', facility: false });
     }
     const filters = FILTERS.map((t, i) => `<button class="info-filter${i === this.filter ? ' on' : ''}" data-filter="${i}">${t}</button>`).join('');
-    const list = rows.length ? rows.map(r => r.price < 0 ? `<tr class="city"><td colspan="5">${r.name}</td></tr>` : `<tr class="${r.facility ? 'fac' : ''}"><td>${r.name}</td><td>${r.stage}</td><td>${money(r.price)}</td><td>${money(r.fee)}</td><td>${r.lease}</td></tr>`).join('')
+    const value = (amount: number) => F === 1 ? money(amount)
+      : `${money(amount)}<small class="info-quote">時價 ${money(amount * F)}</small>`;
+    const list = rows.length ? rows.map(r => r.price < 0 ? `<tr class="city"><td colspan="5">${r.name}</td></tr>` : `<tr class="${r.facility ? 'fac' : ''}"><td>${r.name}</td><td>${r.stage}</td><td>${value(r.price)}</td><td>${money(r.fee)}</td><td>${r.lease}</td></tr>`).join('')
       : '<tr><td colspan="5" class="info-none">沒有地產</td></tr>';
     return `<div class="info-filters">${filters}</div>
-      <table class="info-table"><thead><tr><th>地名</th><th>開發狀況</th><th>價格</th><th>收費</th><th>租期</th></tr></thead><tbody>${list}</tbody></table><div class="info-pager" hidden></div>`;
+      <table class="info-table"><thead><tr><th>地名</th><th>開發狀況</th><th>資產值</th><th>收費</th><th>租期</th></tr></thead><tbody>${list}</tbody></table><div class="info-pager" hidden></div>`;
   }
 
   /** 股票: the twelve stocks with shares held and their market value. */
@@ -227,7 +282,7 @@ export class InfoScreen {
           return [`<tr><td><span class="info-city">${w.cityName(ci)}</span>${s.name}</td><td>${n.toLocaleString('en-US')}</td><td>${money(Math.trunc(n * s.price))}</td></tr>`];
         });
       });
-      return `<table class="info-table stocks"><thead><tr><th>股票（全國股市）</th><th>張數</th><th>市值</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="3" class="info-none">沒有股票</td></tr>'}
+      return `<table class="info-table stocks"><thead><tr><th>股票（全國股市）</th><th>股數</th><th>市值</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="3" class="info-none">沒有股票</td></tr>'}
         ${rows.length ? `<tr class="city"><td>合計</td><td></td><td>${money(total)}</td></tr>` : ''}</tbody></table><div class="info-pager" hidden></div>`;
     }
     const st = this.game.stocks as unknown as { stocks: { name: string; price: number }[]; holdings: { shares: number }[][] };
@@ -239,6 +294,6 @@ export class InfoScreen {
     // 槓桿 positions: each one's multiple and what it is worth now
     const m = this.game.stocks;
     const pos = m.positions.filter(x => x.p === this.who).map(x => `<tr><td>${st.stocks[x.slot].name}・${x.long ? '做多' : '做空'}${x.lev}倍</td><td>${x.shares.toLocaleString('en-US')}</td><td>${money(m.positionValue(x))}</td></tr>`).join('');
-    return `<table class="info-table stocks"><thead><tr><th>股票</th><th>張數</th><th>市值</th></tr></thead><tbody>${rows}${pos}</tbody></table><div class="info-pager" hidden></div>`;
+    return `<table class="info-table stocks"><thead><tr><th>股票</th><th>股數</th><th>市值</th></tr></thead><tbody>${rows}${pos}</tbody></table><div class="info-pager" hidden></div>`;
   }
 }

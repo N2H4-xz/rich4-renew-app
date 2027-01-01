@@ -86,7 +86,7 @@ export async function openCityViewer(hud: Hud, w: World, bank: SpriteBank, start
     let art: MapArt, ground: TiledGround | null;
     try {
       // The chosen ground style, as in the game (its preview instead of decoding the original picture).
-      const mapId = w.mapId(i), styles = await groundStylesFor(mapId), want = styles.includes(groundStyle()) ? groundStyle() : '';
+      const mapId = w.mapId(i), styles = await groundStylesFor(mapId), want = styles.includes(groundStyle(mapId)) ? groundStyle(mapId) : '';
       [art, ground] = await Promise.all([cityArt(w, i), want ? TiledGround.load(mapId, want) : null]);
     } catch (e) { if (my === token) load.textContent = (e as Error).message; return; }
     if (my !== token || !node.isConnected) { ground?.dispose(); return; }

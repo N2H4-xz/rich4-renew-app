@@ -1,6 +1,7 @@
 /** Loads the locally linked game data and art (see scripts/link-assets.mjs). */
 import { parseBoard, type Board, type RawMap } from '../core/board';
 import type { CqLevels } from './chongqing';
+import { figurine } from './coast/figures';
 import { STOCK_TABLE, stockGroup } from '../core/modules/stocks';
 
 export const ASSETS = `${import.meta.env.BASE_URL}assets`;
@@ -248,6 +249,10 @@ export function setOrigExt(ext: string | undefined) { origExt = ext === 'webp' ?
 
 /** HD portrait for a character (Data.mkf #2, aligned 4x; WebP in the app), falling back to the original. */
 export async function portrait(character: number): Promise<HTMLImageElement> {
+  const face = figurine('portrait', character);
+  if (face) {
+    try { return await image(face); } catch { /* original artwork can still load offline */ }
+  }
   const n = String(character).padStart(3, '0');
   for (const url of [`${ASSETS}/hd/Data/0002-SMP/frame-${n}.webp`, `${ASSETS}/hd/Data/0002-SMP/frame-${n}.png`]) {
     try { return await image(url); } catch { /* the next */ }

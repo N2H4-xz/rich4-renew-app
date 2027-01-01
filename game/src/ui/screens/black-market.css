@@ -1,5 +1,5 @@
 /* 黑市: a night-market stall, cute and glowing */
-.bm-overlay { position: absolute; inset: 0; z-index: 30; background: rgba(8, 4, 30, .6); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+.bm-overlay { position: absolute; inset: 0; z-index: 30; background: rgba(8, 4, 30, .74);
   font-family: var(--ui-font), "PingFang SC", "PingFang TC", system-ui, sans-serif; overflow: hidden; }
 .bm { position: absolute; left: 50%; top: 50%; width: 880px; height: 500px; transform-origin: 50% 50%; padding: 70px 22px 16px; border-radius: 30px;
   color: #fff; display: grid; grid-template-rows: auto 1fr auto; gap: 10px;
@@ -24,15 +24,18 @@
 .bm-item { position: relative; display: grid; grid-template-columns: 84px 1fr; grid-template-rows: auto 1fr auto auto; column-gap: 10px; align-items: center;
   padding: 10px 12px 8px; border-radius: 18px; min-height: 0;
   background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05)); border: 2px solid rgba(255, 210, 122, .45); }
-.bm.portrait .bm-item { grid-template-columns: 1fr; grid-template-rows: auto auto auto auto auto; justify-items: center; text-align: center; padding: 8px; }
+.bm.portrait .bm-item { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 24px 18px 27px 36px;
+  justify-items: center; text-align: center; padding: 12px 6px 7px; }
+.bm.portrait .bm-item.empty { grid-template-rows: 1fr; }
 .bm-item.off { filter: saturate(.6); }
 .bm-tag { position: absolute; top: -10px; left: 12px; font-size: 13px; padding: 0 8px; border-radius: 8px; background: #ff5a8a; color: #fff; }
 .bm-item.tool .bm-tag { background: #2fa0ff; } .bm-item.land .bm-tag { background: #2dbb48; }
 .bm-pic { grid-row: 1 / 4; display: grid; place-items: center; height: 100%; min-height: 0; }
-.bm.portrait .bm-pic { grid-row: auto; height: 86px; }
+.bm.portrait .bm-pic { grid-row: auto; height: 100%; grid-template-rows: minmax(0, 1fr); }
+.bm.portrait .bm-pic > * { max-height: 100%; }
 .bm-tool { width: 74px; height: 64px; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(0,0,0,.5)); }
 .bm-card { height: 100%; max-height: 120px; width: auto; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,.5); }
-.bm.portrait .bm-card { max-height: 86px; }
+.bm.portrait .bm-card { max-height: 62px; }
 .bm-lot { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 80px; height: 70px; border-radius: 12px;
   background: linear-gradient(#7bd88a, #2f8f45); border: 3px solid #fff; color: #0c3014; text-align: center; line-height: 1.2; }
 .bm-lot b { font-weight: 400; font-size: 15px; } .bm-lot span { font-size: 12px; }
@@ -41,9 +44,12 @@
 .bm-price { font-size: 22px; color: #ffe27a; text-shadow: 0 0 8px rgba(255, 200, 80, .6); }
 .bm-item .candy { grid-column: 2; padding: 5px 12px; font-size: 15px; justify-self: start; }
 .bm.portrait .bm-item .candy { grid-column: auto; justify-self: center; }
-.bm-since { position: absolute; right: 12px; top: 5px; font-size: 12px; color: #a99bd6; }
+.bm-since { position: absolute; right: 9px; top: -9px; font-size: 12px; color: #e5dffc; background: #49347d;
+  line-height: 16px; border-radius: 8px; padding: 0 5px; }
+.bm.portrait .bm-since { font-size: 11px; right: 6px; }
+.bm.portrait .bm-tag { font-size: 12px; left: 6px; padding: 0 6px; }
 .bm-item.empty { display: grid; place-items: center; grid-template-columns: 1fr; border-style: dashed; color: #8f82c0; font-size: 14px; background: rgba(0,0,0,.15); }
 .bm-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: #c9bdf0; }
 .bm.portrait .bm-foot { flex-direction: column; text-align: center; }
 .bm.portrait .bm-desc { -webkit-line-clamp: 1; margin-bottom: 2px; }
-.bm.portrait .bm-name { margin-top: 2px; }
+.bm.portrait .bm-name { line-height: 1.15; }

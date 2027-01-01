@@ -10,6 +10,7 @@ import type { MonthReport } from '../../core/game';
 import { playerName } from '../../core/characters';
 import { month } from '../../core/date';
 import type { Frame } from '../sprites';
+import { Podium } from '../coast/podium';
 import { fxScreens, type ScreenContext } from './registry';
 import { el, money, openScene, preload, type Scene } from './place-scene';
 import { audio, Sfx, Theme } from '../audio';
@@ -154,13 +155,15 @@ function report(ctx: ScreenContext, fx: Fx): Promise<void> {
   const rows = rep.rows;
   const n = Math.min(4, Math.max(1, rows.length));
   const unl = rep.unlucky, champ = rep.champion;
+  const podium = g.board.mapId >= 0 && g.board.mapId <= 3 ? new Podium() : null;
+  if (rep.animation && podium) void podium.prepare(rows.map(r => r.character));
   /** 激情歲月's cloth banner: a red 橫幅 with tie ends, the words evenly spaced in big white upright strokes. */
   const banner = (text: string) => `<div class="mr-cloth"><i class="tie l"></i><div class="mr-cloth-words">${[...text].map(c => `<b>${c}</b>`).join('')}</div><i class="tie r"></i></div>`;
   const eraMonth = () => eraLine(`${month(g.date)}月份 銀行結算`).replace(/ .*$/, '');
   const view: View = { pose: 19, balloon: null, phase: 'intro', spot: -1, away: -1, stats: null, flc: null };
   const flcFrames = new Map<number, Frame[]>();
   const flcIds = [416 + 2 * (rows[champ]?.character ?? 0), ...(unl >= 0 && unl !== champ ? [417 + 2 * rows[unl].character] : [])];
-  for (const id of flcIds) void ctx.bank.ready('Data', id).then(f => { if (f) flcFrames.set(id, f); });
+  if (!podium) for (const id of flcIds) void ctx.bank.ready('Data', id).then(f => { if (f) flcFrames.set(id, f); });
   const hdBg = !!ctx.bank.art('Panel', 25, 0)?.hd;
   /** Background baked into the frame while the background itself is not the original's (see hasBakedBg). */
   const swapped = new Set<number>();
@@ -170,7 +173,10 @@ function report(ctx: ScreenContext, fx: Fx): Promise<void> {
   };
   const srcs: (string | undefined)[] = [0, 1, 2, 3, 4, 11, 12, 13, 14, 15, 16, 17, 18, 19, 24, 32, 37, 38, 42, 45]
     .map(f => ctx.bank.art('Panel', 25, f)?.src);
-  for (const r of rows) for (const k of [47, 49]) srcs.push(ctx.bank.art('Panel', 25, k + 3 * r.character)?.src);
+  for (const r of rows) {
+    if (podium) srcs.push(ctx.bank.art('Data', 2, r.character)?.src);
+    else for (const k of [47, 49]) srcs.push(ctx.bank.art('Panel', 25, k + 3 * r.character)?.src);
+  }
 
   // fcn_004549cf(9): the report plays MIDI10; the sounds are table 0x475b17 = Effect #27, #28, #60.
   audio.theme(Theme.monthly);
@@ -201,6 +207,7 @@ function report(ctx: ScreenContext, fx: Fx): Promise<void> {
       done = true;
       for (const t of timers) clearTimeout(t);
       timers.clear();
+      podium?.close();
       audio.stopVoice();
       scene?.close();
       audio.restore();
@@ -267,18 +274,26 @@ function report(ctx: ScreenContext, fx: Fx): Promise<void> {
         else s.art('Panel', 25, f, SPOT_X[n][view.spot], 0, 'mr-spot', W);
       }
       const pose = POSES[view.pose];
-      if (pose.frame === 24 && swapped.has(24)) s.art('Panel', 25, 31, pose.x, pose.y + 1, 'mr-girl', W);
+      // The HD portraits end at a rectangular crop. Keep the whole sequence in
+      // one fixed teller window. Original eye/mouth patches still use world coordinates.
+      if (podium && hdGirl(view.pose)) {
+        const window = s.box('mr-teller', 26, 69, 172, 400, '', W);
+        const f = pose.frame === 24 && swapped.has(24) ? 31 : pose.frame;
+        s.art('Panel', 25, f, 0, 0, 'mr-girl', window);
+      } else if (pose.frame === 24 && swapped.has(24)) s.art('Panel', 25, 31, pose.x, pose.y + 1, 'mr-girl', W);
       else s.art('Panel', 25, pose.frame, pose.x, pose.y, pose.frame === 24 ? 'mr-girl baked' : 'mr-girl', W);
       // The deposit column (landscape; in portrait it is the list under the scene).
       if (view.phase !== 'stage' && !P) {
         rows.forEach((r, i) => {
           const y = (eraOn() ? ERA_PLAQUE_Y : PLAQUE_Y)[n][i];
-          s.art('Panel', 25, (view.phase === 'intro' ? 47 : 49) + 3 * r.character, 600, y, 'mr-icon', W);
+          if (podium) podium.portrait(W,r.character,575,y);
+          else s.art('Panel', 25, (view.phase === 'intro' ? 47 : 49) + 3 * r.character, 600, y, 'mr-icon', W);
           if (view.phase === 'deposits') plaque(s, r, i, 360, y - 36, 160, 71, W);
         });
       }
       if (view.phase === 'stage') {
         rows.forEach((r, i) => {
+          if (podium) return podium.place(W,i,r.character,STAND_X[n][i],BASE,i===view.away ? view.stats : null);
           if (i === view.away) return;
           const f = 47 + 3 * r.character, a = ctx.bank.art('Panel', 25, f);
           if (a) s.art('Panel', 25, f, STAND_X[n][i], BASE - a.h + a.ay, 'mr-stand', W);
@@ -296,7 +311,7 @@ function report(ctx: ScreenContext, fx: Fx): Promise<void> {
         const w = a?.w ?? 290, h = a?.h ?? 200;
         const box = s.box(`mr-balloon f${view.balloon.frame}${pop(`b${view.balloon.frame}:${view.balloon.text}`)}`, b.x, b.y, w, h, '', W);
         if (a) box.style.backgroundImage = `url('${a.src}')`;
-        const said = eraLine(view.balloon.text);
+        const said = eraLine(view.balloon.text).replace(/．．。$/, '……');
         // (本月勞動模範 too in the ordinary balloon lettering — the user 2026-10-22: only the meeting's banner is big.)
         const t = el('div', 'mr-say', said.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!));
         centreWords(t, `Panel/25/${view.balloon.frame}`);
@@ -311,7 +326,8 @@ function report(ctx: ScreenContext, fx: Fx): Promise<void> {
         rows.forEach((r, i) => {
           const y = top + i * 78;
           s.box(`mr-row${view.phase === 'stage' && i === view.spot ? ' on' : ''}`, 6, y, 428, 74);
-          s.art('Panel', 25, (view.phase === 'intro' ? 47 : 49) + 3 * r.character, 46, y + 38, 'mr-icon');
+          if (podium) podium.portrait(s.stage,r.character,46,y+38);
+          else s.art('Panel', 25, (view.phase === 'intro' ? 47 : 49) + 3 * r.character, 46, y + 38, 'mr-icon');
           if (view.phase !== 'intro') plaque(s, r, i, 90, y + 2, 338, 70, s.stage, true);
         });
       }
@@ -358,13 +374,16 @@ function report(ctx: ScreenContext, fx: Fx): Promise<void> {
     };
     /** The award animation fcn_0045144f: N plays at the FLC's 71 ms, the last frame stays; a tap ends it. */
     const playFlc = async (row: number, id: number, dx: number, dy: number, flagsOf: number) => {
+      const plays = ((flagsOf >> 8) & 0xff) || 1;
+      // Keep the same award duration and tap-to-skip, without swapping the
+      // figure under the spotlight to a different character design.
+      if (podium) return wait(plays * ctx.bank.frameCount('Data',id) * 71 / ctx.scale());
       await Promise.race([ctx.bank.ready('Data', id).then(f => { if (f) flcFrames.set(id, f); }), new Promise(r => after(2500, () => r(null)))]);
       const frames = flcFrames.get(id);
       if (!frames?.length || done) return;
       const flc = { id, frame: 0, x: STAND_X[n][row] + dx, y: BASE + dy };
       view.flc = flc;
       render();
-      const plays = ((flagsOf >> 8) & 0xff) || 1;
       let stop = false;
       skip = () => { stop = true; };
       for (let k = 0; k < plays * frames.length && !stop && !done; k++) {

@@ -29,6 +29,8 @@ type Source = 'pad' | 'key' | 'native';
 
 /** Native controls and anything marked as a button; the rest is found by `cursor: pointer` (tiles, cells, overlays). */
 const BASE = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [tabindex]:not([tabindex="-1"])';
+const BANK_SCREENS = '.bk-atm-ov, .bk-counter-ov';
+const BANK_SLIDERS = '.bk-bar, .bk-np-slider';
 /** Layers that hold the input while they show (the first on top wins; the dialog layer over the map before the rest). */
 const MODALS = '.pl-scene:not(.out), .fx-overlay, .slots-overlay, .rd-ov, .tc, .icf, .te-cover, .jq-intro, .shop, .ng';
 
@@ -305,7 +307,8 @@ function activate(el: HTMLElement, hold = false) {
   reveal(el);
   if (el instanceof HTMLSelectElement) { step(el, 1); return; }
   if (el instanceof HTMLInputElement && /^(text|number|search|tel|email|password|)$/.test(el.type) || el instanceof HTMLTextAreaElement) { el.focus(); return; }
-  if (el instanceof HTMLInputElement && el.type === 'range') return;
+  // Activating an amount slider must not simulate a click at 50% of its range.
+  if ((el instanceof HTMLInputElement && el.type === 'range') || el.matches(BANK_SLIDERS)) return;
   const r = el.getBoundingClientRect(), c = centre(toRect(r));
   pressAt(c.x, c.y, el);
   if (!hold) release();
@@ -348,6 +351,9 @@ function setFocus(el: HTMLElement | null, ctx?: Ctx) {
   focus = el;
   if (el) {
     reveal(el);
+    // The bank sliders handle their own keys. Keep native focus on the ring,
+    // otherwise a slider clicked earlier keeps changing behind another choice.
+    if (el.closest(BANK_SCREENS)) el.focus({ preventScroll: true });
     focusRect = toRect(el.getBoundingClientRect());
     memory.set(rootKey(ctx ? ctx.root : modalRoot()), signature(el));
   }
@@ -526,7 +532,11 @@ function act(a: Action, src: Source) {
     return;
   }
 
-  const f = ensureFocus(ctx);
+  let f = ensureFocus(ctx);
+  if (!wasShown && src === 'key') {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest(BANK_SCREENS) && ctx.cands.some(c => c.el === active)) f = active;
+  }
   if (f !== focus) setFocus(f, ctx);
   else draw();
   const dirs: Dir[] = ['up', 'down', 'left', 'right'];
@@ -695,7 +705,8 @@ function draw() {
     if (s) { r = { x: s.x - s.r - 6, y: s.y - s.r * 0.7 - 6, w: s.r * 2 + 12, h: s.r * 1.4 + 12 }; round = '50%'; kind = 'spot'; }
   } else if (cursor) {
     r = { x: cursor.x - 14, y: cursor.y - 14, w: 28, h: 28 }; round = '50%'; kind = 'cursor';
-  } else if (focus && focus.isConnected) {
+  } else if (focus && focus.isConnected && !(focus === document.activeElement && focus.hasAttribute('data-pad-inset'))) {
+    // Small controls with an inset focus outline need no outer ring.
     // GO: the ring goes round the whole button with its dice tube
     const b = (focus.matches('.go-hit') ? focus.closest('.go') ?? focus : focus).getBoundingClientRect();
     if (b.width > 0) {
@@ -842,7 +853,7 @@ const KEYS: Record<string, Action> = {
 
 /** Screens that answer some keys themselves (the bank's keypad, the shop's Esc, the wheel / slot machine's any key). */
 function ownsKey(key: string): boolean {
-  if (document.querySelector('.bk-atm-ov, .bk-counter-ov') && (key === 'Enter' || key === 'Escape' || key === 'Backspace' || key === 'c' || key === 'C' || key === 'm' || key === 'M')) return true;
+  if (document.querySelector(BANK_SCREENS) && (key === 'Enter' || key === 'Escape' || key === 'Backspace' || key === 'c' || key === 'C' || key === 'm' || key === 'M')) return true;
   if (document.querySelector('.shop') && key === 'Escape') return true;
   const sm = document.querySelector('.wh-scene:not(.out), .sm-scene:not(.out)');
   if (sm && onTop(sm) && (key === 'Enter' || key === ' ')) return true;
@@ -854,6 +865,12 @@ function ownsKey(key: string): boolean {
 function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target as HTMLElement | null;
+  // When direct keypad input resumes, Enter should confirm the new amount,
+  // not activate the button previously highlighted by the D-pad or Tab.
+  if (shown && /^(?:[0-9cCmM]|Backspace|Delete)$/.test(e.key)) {
+    const bar = t?.closest(BANK_SCREENS)?.querySelector<HTMLElement>(BANK_SLIDERS);
+    if (bar && bar !== focus && onTop(bar)) setFocus(bar);
+  }
   const typing = !!t?.closest?.('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=""], [contenteditable="true"]');
   if (typing) {
     if (e.key === 'Escape' || e.key === 'Tab') { (t as HTMLElement).blur(); e.preventDefault(); show(); draw(); }

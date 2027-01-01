@@ -177,7 +177,13 @@ function keyName(e: KeyboardEvent): string | null {
   if (/^[0-9]$/.test(e.key)) return e.key;
   if (e.key === 'c' || e.key === 'C' || e.key === 'Delete') return 'C';
   if (e.key === 'Backspace') return '←';
-  if (e.key === 'Enter') return 'ENTER';
+  if (e.key === 'Enter') {
+    // Tab / the D-pad chose a specific button. Let its native Enter click
+    // run, especially for Cancel and Exit. Direct keypad entry still confirms.
+    if (e.repeat) { e.preventDefault(); return null; }
+    if (e.target instanceof HTMLButtonElement && e.target.closest('.pad-on :is(.bk-atm-ov, .bk-counter-ov)')) return null;
+    return 'ENTER';
+  }
   if (e.key === 'm' || e.key === 'M') return 'MAX';
   if (e.key === 'Escape') return 'ESC';
   return null;
@@ -191,9 +197,39 @@ function digitRow(ctx: ScreenContext, archive: Archive, id: number, base: number
   }).join('');
 }
 
-/** Lets a drag on the bar set the amount (the ATM bar and the pad's slider). */
-function dragBar(bar: HTMLElement, entry: Entry) {
+/** The key art has no text nodes. Give both bank keypads the same names. */
+const KEY_LABEL: Record<string,string> = {
+  C: '清除金額', '←': '刪除一位', MAX: '輸入最大金額', ENTER: '確認金額',
+  EXIT: '退出提款機', deposit: '存款', withdraw: '提款',
+};
+const keyLabel = (k: string) => KEY_LABEL[k] ?? `數字 ${k}`;
+
+/** The bar, bitmap display and keypad all edit the same Entry. */
+function amountBar(bar: HTMLElement, entry: Entry, busy: () => boolean) {
+  const value = el('output', 'bk-readout');
+  value.setAttribute('aria-live','polite');
+  value.setAttribute('aria-atomic','true');
+  bar.after(value);
+  bar.tabIndex = 0;
+  bar.dataset.padInset = '';
+  bar.setAttribute('role','slider');
+  bar.setAttribute('aria-valuemin','0');
+  bar.addEventListener('keydown', e => {
+    if (busy() || e.metaKey || e.ctrlKey || e.altKey) return;
+    let n = entry.value;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowUp': n += 100; break;
+      case 'ArrowLeft': case 'ArrowDown': n -= 100; break;
+      case 'Home': n = 0; break;
+      case 'End': n = entry.max; break;
+      default: return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    entry.set(n);
+  });
   const at = (e: PointerEvent) => {
+    if (busy()) return;
     const r = bar.getBoundingClientRect();
     const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
     entry.set(f >= 0.995 ? entry.max : Math.round((entry.max * f) / 100) * 100);
@@ -201,6 +237,12 @@ function dragBar(bar: HTMLElement, entry: Entry) {
   // The bars click (Effect#9, ATM fcn_00436ef8 / pad fcn_00452c02).
   bar.addEventListener('pointerdown', e => { audio.sfx(Sfx.slider); bar.setPointerCapture(e.pointerId); at(e); });
   bar.addEventListener('pointermove', e => { if (bar.hasPointerCapture(e.pointerId)) at(e); });
+  return (label: string) => {
+    bar.setAttribute('aria-label', `${label}金額`);
+    bar.setAttribute('aria-valuemax', String(entry.max));
+    bar.setAttribute('aria-valuenow', String(entry.value));
+    value.textContent = `${label}金額 ${entry.value.toLocaleString('en-US')} 元`;
+  };
 }
 
 // ------------------------------------------------------------------ ATM (Panel#24)
@@ -237,6 +279,7 @@ function atmScreen(ctx: ScreenContext, a: BankAsk): Promise<unknown> {
       const b = el('button', `bk-key ${cls}`);
       Object.assign(b.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
       b.dataset.k = key;
+      b.setAttribute('aria-label', keyLabel(key));
       if (frame !== undefined) { const f = art(ctx, 'Panel', 24, frame, 0, 0, '', b); if (f) Object.assign(f.style, { left: '0', top: '0', width: '100%', height: '100%' }); }
       atm.append(b);
       return b;
@@ -252,10 +295,10 @@ function atmScreen(ctx: ScreenContext, a: BankAsk): Promise<unknown> {
     const wBtn = btn('mode', R[0][0], R[0][1], R[0][2], R[0][3], 'withdraw', 1), dBtn = btn('mode', R[1][0], R[1][1], R[1][2], R[1][3], 'deposit', 2);
     for (const b of [wBtn, dBtn]) b.insertAdjacentHTML('beforeend', `<span class="bk-mode-name">${b === wBtn ? '提款' : '存款'}</span>`);
     btn('exit', R[2][0], R[2][1], R[2][2], R[2][3], 'EXIT', 3);
-    wBtn.setAttribute('aria-label', '提款'); dBtn.setAttribute('aria-label', '存款');
+    if (!a.canWithdraw) wBtn.setAttribute('aria-disabled', 'true');
     if (!a.canWithdraw) art(ctx, 'Panel', 24, 29, R[0][0] + R[0][2] / 2, R[0][1] + R[0][3] / 2, 'bk-forbid', atm);
     const lcd = el('div', `bk-lcd${hdBody ? ' hd' : ''}`);
-    lcd.innerHTML = `<div class="bk-lcd-mode"></div><div class="bk-lcd-digits"></div><div class="bk-lcd-msg"></div>`;
+    lcd.innerHTML = `<div class="bk-lcd-mode"></div><div class="bk-lcd-digits" aria-hidden="true"></div><div class="bk-lcd-msg" role="status"></div>`;
     atm.append(lcd);
     // The bar: frame 4 dimmed as the track, frame 4 cut to the amount as the fill (placed where the redrawn
     // body has its scale, (51,146)–(270,164); the original draws it at (58,139), 204×26).
@@ -277,22 +320,31 @@ function atmScreen(ctx: ScreenContext, a: BankAsk): Promise<unknown> {
     scene.append(atm, side);
 
     const entry = new Entry(limit(), () => draw());
+    const showAmount = amountBar(bar, entry, () => busy);
+    let quickLimit: number | undefined;
     const draw = () => {
       entry.max = limit();
       if (entry.value > entry.max) entry.digits = entry.max ? String(entry.max) : '';
       wBtn.classList.toggle('on', mode === 'withdraw');
       dBtn.classList.toggle('on', mode === 'deposit');
-      lcd.querySelector('.bk-lcd-mode')!.textContent = mode === 'withdraw' ? '提款' : '存款';
+      wBtn.setAttribute('aria-pressed', String(mode === 'withdraw'));
+      dBtn.setAttribute('aria-pressed', String(mode === 'deposit'));
+      const label = mode === 'withdraw' ? '提款' : '存款';
+      lcd.querySelector('.bk-lcd-mode')!.textContent = label;
+      showAmount(label);
       lcd.querySelector('.bk-lcd-digits')!.innerHTML = digitRow(ctx, 'Panel', 24, 19, String(entry.value));
       // Bar width = ⌊amount / limit · 34⌋ · 6 of 204 (09 §7.7).
       fill.style.width = `${(Math.floor(entry.frac * 34) / 34) * 100}%`;
       help.innerHTML = mode === 'withdraw'
         ? `<b>提款</b>最多可提 <em>${money(p.bank)}</em>`
         : `<b>存款</b>最多可存 <em>${money(p.cash)}</em>`;
+      // Keep focus when a preset or an amount key is pressed.
+      if (quickLimit === entry.max) return;
+      quickLimit = entry.max;
       quick.innerHTML = quickAmounts(entry.max).slice(-3).map(q => `<button class="chip" data-v="${q.v}">${q.label}</button>`).join('')
         + `<button class="chip" data-v="${entry.max}">全部</button>`;
     };
-    dragBar(bar, entry);
+
 
     const finish = (v: unknown) => {
       window.removeEventListener('keydown', onKey);
@@ -359,12 +411,13 @@ const PAD_KEYS: [string, number, number, number][] = [
 ];
 
 /** The shared amount pad (fcn_00453544): LCD with small digits, slider, MAX, Enter and the keys. */
-function numberPad(ctx: ScreenContext, entry: Entry) {
+function numberPad(ctx: ScreenContext, entry: Entry, busy: () => boolean, label: () => string) {
   const pad = el('div', 'bk-np');
   art(ctx, 'Panel', 21, 0, 0, 0, 'bk-np-body', pad);
   const key = (k: string, frame: number, x: number, y: number, w: number, h: number) => {
     const b = el('button', 'bk-npk');
     b.dataset.k = k;
+    b.setAttribute('aria-label', keyLabel(k));
     Object.assign(b.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
     const f = art(ctx, 'Panel', 21, frame, 0, 0, 'press', b);
     if (f) Object.assign(f.style, { left: '0', top: '0', width: '100%', height: '100%' });
@@ -384,10 +437,13 @@ function numberPad(ctx: ScreenContext, entry: Entry) {
   pad.append(lcd, slider);
   const close = el('button', 'bk-np-x', '×');
   close.dataset.k = 'ESC';
+  close.dataset.padInset = '';
   close.setAttribute('aria-label', '取消');
   pad.append(close);
-  dragBar(slider, entry);
+  lcd.setAttribute('aria-hidden', 'true');
+  const showAmount = amountBar(slider, entry, busy);
   const draw = () => {
+    showAmount(label());
     lcd.querySelector('b')!.textContent = String(entry.value);
     fill.style.width = `${entry.frac * 103}px`;
   };
@@ -474,7 +530,7 @@ function counterScreen(ctx: ScreenContext, a: BankAsk): Promise<unknown> {
     // EXIT is part of the hall picture; the redraw paints it larger at (481,406)–(622,467).
     const exit = el('button', 'bk-exit');
     exit.dataset.k = 'EXIT';
-    exit.setAttribute('aria-label', 'EXIT');
+    exit.setAttribute('aria-label', '離開銀行');
     Object.assign(exit.style, hd ? { left: '481px', top: '406px', width: '142px', height: '62px' } : { left: '548px', top: '431px', width: '81px', height: '41px' });
     const ex1 = art(ctx, 'Panel', 23, 19, 0, 0, 'h', exit);
     if (ex1) Object.assign(ex1.style, { left: '0', top: '0', width: '100%', height: '100%' });
@@ -505,9 +561,9 @@ function counterScreen(ctx: ScreenContext, a: BankAsk): Promise<unknown> {
 
     // The number pad (hidden until 申請貸款 / 償還貸款 / 週轉現金 / 歸還款項).
     const entry = new Entry(0, () => np.draw());
-    const np = numberPad(ctx, entry);
     const dock = el('div', 'bk-dock');
     const padHead = el('div', 'bk-dock-head');
+    const np = numberPad(ctx, entry, () => busy, () => padHead.querySelector('b')?.textContent || '輸入');
     const quick = el('div', 'bk-quick');
     const padWrap = el('div', 'bk-np-wrap');
     padWrap.append(np.pad);
@@ -725,7 +781,7 @@ function chairmanRoom(ctx: ScreenContext, hallHd: boolean, hall: HTMLElement) {
   const forbid = art(ctx, 'Panel', 23, 23, 67, 324, 'bk-forbid big', room);
   const exit = el('button', 'bk-rexit');
   exit.dataset.k = 'EXIT';
-  exit.setAttribute('aria-label', 'EXIT');
+  exit.setAttribute('aria-label', '退出特別融資');
   art(ctx, 'Panel', 23, 18, 0, 0, 'n', exit);
   art(ctx, 'Panel', 23, 19, 0, 0, 'h', exit);
   room.append(exit);

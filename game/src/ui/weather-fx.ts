@@ -16,6 +16,7 @@ import type { BoardView } from './board-view';
 import type { Game } from '../core/game';
 import { audio } from './audio';
 import { climateOf } from './climate';
+import { wrapParticle } from './coast/weather-wrap';
 import { onWeatherMode, overrideWeather, todayWeather, weatherMode, type Weather, type WeatherKind } from './weather';
 
 const K = Math.SQRT1_2, S = 1.2175;
@@ -542,9 +543,8 @@ export class WeatherFx {
       const o = i * 6;
       Sn[o + 1] += Sn[o + 3] * dt * zs + my;
       Sn[o] += (drift + Math.cos(t / 900 + Sn[o + 4]) * Sn[o + 5] * 0.9) * dt + mx;
-      if (Sn[o + 1] > h + 8) { Sn[o + 1] = -8 - Math.random() * 20; Sn[o] = Math.random() * (w + 80) - 40; }
-      if (Sn[o] < -40) Sn[o] += w + 80; else if (Sn[o] > w + 40) Sn[o] -= w + 80;
-      if (Sn[o + 1] < -30) Sn[o + 1] += h + 30;
+      Sn[o + 1] = wrapParticle(Sn[o + 1], h, 12);
+      Sn[o] = wrapParticle(Sn[o], w, 40);
       const img = this.flakes[Sn[o + 2]];
       if (!img) continue;
       const s = (img.width / this.dpr) * zs;

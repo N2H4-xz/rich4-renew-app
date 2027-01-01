@@ -1,0 +1,72 @@
+name: Build Coast for macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/coast-ui-and-gameplay]
+    paths:
+      - .github/workflows/coast-mac.yml
+      - game/desktop/**
+      - game/scripts/coast-mac.sh
+
+permissions:
+  contents: read
+
+jobs:
+  universal:
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked dependencies
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: ssh://git@github.com/
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix desktop --no-audit --no-fund
+      - name: Check sources and package universal application
+        run: bash scripts/coast-mac.sh
+      - name: Save DMG and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-universal
+          path: |
+            game/release/*-mac-universal.dmg
+            game/release/*-mac-universal.dmg.sha256
+          compression-level: 0
+          retention-days: 5
+          if-no-files-found: error
+      - name: Launch the signed app with synthetic data
+        run: |
+          export RICH4_USER_DATA="$RUNNER_TEMP/coast-users"
+          export RICH4_ASSETS="$RUNNER_TEMP/test.tar"
+          export RICH4_SHOT="$RUNNER_TEMP/title.png" RICH4_WAIT=16000 RICH4_SIZE=960x600
+          COAST_TEST_TAR="$RICH4_ASSETS" node --test desktop/local-assets.test.cjs
+          app="$(find .cache/coast-mac-*/image -maxdepth 1 -name '*.app' -print -quit)"
+          binary="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          "$app/Contents/MacOS/$binary" &
+          pid=$!
+          for i in {1..60}; do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          test -s "$RICH4_SHOT"
+          wait "$pid"
+          sips -g pixelWidth -g pixelHeight "$RICH4_SHOT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-launch
+          path: ${{ runner.temp }}/title.png
+          retention-days: 2
+          if-no-files-found: warn
