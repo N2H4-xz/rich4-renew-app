@@ -22,6 +22,9 @@ if (SHIPPED && process.argv.slice(1).some(a => DEBUG_ARG.test(a))) {
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
+const portable = SHIPPED && require('./package.json').coastPortable === true;
+let assetRoot = null;
+if (portable) app.setPath('userData', join(app.getPath('appData'), 'Rich4-Coast'));
 // Test runs keep their own profile (RICH4_USER_DATA=<dir>): the player's saves in the app's real profile stay untouched.
 if (process.env.RICH4_USER_DATA) app.setPath('userData', process.env.RICH4_USER_DATA);
 
@@ -111,7 +114,7 @@ function createWindow() {
     width: size ? Number(size[1]) : 1280, height: size ? Number(size[2]) : 800, useContentSize: !!size,
     minWidth: size ? 200 : 800, minHeight: size ? 200 : 500, backgroundColor: '#0b2427', title: '大富翁4',
     // (allowRunningInsecureContent: 局域網房間 — another PC's room on the network is plain ws:// / http://, lan-find.ts)
-    autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, allowRunningInsecureContent: true, devTools: !SHIPPED, preload: join(__dirname, 'preload.cjs') },
+    autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, allowRunningInsecureContent: true, devTools: !SHIPPED, preload: join(__dirname, 'preload.cjs'), additionalArguments: portable ? ['--coast-portable'] : [] },
   });
   win.loadURL('app://rich4/index.html');
   // Test runs: the page asks for a picture of itself (console 'RICH4-SHOT name' -> RICH4_SHOTS_DIR/name.png).
@@ -153,18 +156,26 @@ function createWindow() {
 /** The file an app:// request is served from (the update's first, then DIST), or the HTTP status when there is none. */
 function appFile(url) {
   let path = decodeURIComponent(new URL(url).pathname);
-  if (path === '/' || path === '/index.html') { path = '/index.html'; overlay = chooseOverlay(); }
+  if (path === '/' || path === '/index.html') { path = '/index.html'; overlay = portable ? null : chooseOverlay(); }
+  if (assetRoot) {
+    const local = require('./local-assets.cjs').localFile(assetRoot, path);
+    if (local) return { file: local };
+  }
   if (overlay) {
     const o = normalize(join(overlay, path));
     if (o.startsWith(overlay + sep) && fs.existsSync(o)) return { file: o };
   }
   const file = normalize(join(DIST, path));
-  if (!file.startsWith(DIST)) return { status: 403 };
+  if (!file.startsWith(DIST + sep)) return { status: 403 };
   if (!fs.existsSync(file)) { if (process.env.RICH4_SHOT) console.log('MISSING', path); return { status: 404 }; }
   return { file };
 }
 
 app.whenReady().then(() => {
+  if (portable) {
+    assetRoot = require('./local-assets.cjs').selectAssets(app, require('electron').dialog);
+    if (!assetRoot) return app.quit();
+  }
   // Electron 25 and up: protocol.handle. The Windows 7 build (the user 2026-11-03) runs Electron 22, the last for
   // Windows 7 / 8, which only has the file protocol: the same files, by path (error -6 = not found, -10 = denied).
   if (protocol.handle) {

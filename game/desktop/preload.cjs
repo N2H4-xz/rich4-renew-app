@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('rich4Desktop', {
-  update: {
+  update: process.argv.includes('--coast-portable') ? undefined : {
     read: name => ipcRenderer.invoke('update:read', name),
     write: (name, data) => ipcRenderer.invoke('update:write', name, data),
     remove: name => ipcRenderer.invoke('update:remove', name),
